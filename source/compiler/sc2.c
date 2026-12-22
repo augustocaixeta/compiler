@@ -3099,52 +3099,30 @@ static uint32_t murmurhash2_aligned(const void *key,int len,uint32_t seed)
   #undef MIX
 }
 
-#define namehash(name) \
-        (HASHTABLE_U64)murmurhash2_aligned(name,strlen(name),0)
+#define SYMHASHSIZE     16384
+static symbol *symhash[SYMHASHSIZE];
 
-static void symbol_cache_add(symbol *sym)
+static symbol **symhash_root(const char *name)
 {
-  const HASHTABLE_U64 key=namehash(sym->name);
-  symbol **pcache_sym=(symbol **)hashtable_find(&symbol_cache_ht,key);
-  symbol *cache_sym;
-
-  if (pcache_sym==NULL) {
-    if (hashtable_insert(&symbol_cache_ht,key,&sym)==0)
-      error(103);       /* insufficient memory */
-    return;
-  } /* if */
-  cache_sym=*pcache_sym;
-  *pcache_sym=sym;
-  sym->htnext=cache_sym;
+  return &symhash[murmurhash2_aligned(name,strlen(name),0)%SYMHASHSIZE];
 }
 
-static void symbol_cache_remove(symbol *sym)
+static void symhash_add(symbol *sym)
 {
-  const HASHTABLE_U64 key=namehash(sym->name);
-  symbol **pcache_sym;
-  symbol *cache_sym=NULL;
-  symbol *parent_cache_sym=NULL;
+  symbol **root=symhash_root(sym->name);
 
-  pcache_sym=(symbol **)hashtable_find(&symbol_cache_ht,key);
-  if (pcache_sym!=NULL)
-    cache_sym=*pcache_sym;
-  for ( ;; ) {
-    if (cache_sym==NULL)
-      return;
-    if (cache_sym==sym)
-      break;
-    parent_cache_sym=cache_sym;
-    cache_sym=cache_sym->htnext;
-  } /* for */
+  sym->htnext=*root;
+  *root=sym;
+}
 
-  if (parent_cache_sym==NULL) {
-    if (cache_sym->htnext==NULL)
-      hashtable_remove(&symbol_cache_ht,key);
-    else
-      *pcache_sym=cache_sym->htnext;
-  } else {
-    parent_cache_sym->htnext=cache_sym->htnext;
-  } /* if */
+static void symhash_remove(symbol *sym)
+{
+  symbol **link=symhash_root(sym->name);
+
+  while (*link!=NULL && *link!=sym)
+    link=&(*link)->htnext;
+  if (*link!=NULL)
+    *link=sym->htnext;
 }
 
 /* The global symbols without the user-defined operators: these get their names
@@ -3183,11 +3161,12 @@ static void sorted_insert(int index,symbol *sym)
   sorted_count++;
 }
 
-SC_FUNC void clear_sorted_symbols(void)
+SC_FUNC void clear_symbol_indexes(void)
 {
   free(sorted_syms);
   sorted_syms=NULL;
   sorted_count=sorted_size=0;
+  memset(symhash,0,sizeof symhash);
 }
 
 /* The local variable table must be searched backwards, so that the deepest
@@ -3218,7 +3197,7 @@ static symbol *add_symbol(symbol *root,symbol *entry,int sort)
     sorted_insert(index,newsym);
   newsym->htnext=NULL;
   if (newsym->vclass==sGLOBAL)
-    symbol_cache_add(newsym);
+    symhash_add(newsym);
   return newsym;
 }
 
@@ -3263,7 +3242,7 @@ static void free_symbol(symbol *sym)
   free(sym->refer);
   free(sym->documentation);
   if (sym->vclass==sGLOBAL)
-    symbol_cache_remove(sym);
+    symhash_remove(sym);
   free(sym);
 }
 
@@ -3413,8 +3392,8 @@ SC_FUNC symbol *replace_symbol(symbol *root,symbol *oldsym,symbol *newsym)
   symbol old;
 
   assert(oldsym!=newsym && oldsym->vclass==sGLOBAL && newsym->vclass==sGLOBAL);
-  symbol_cache_remove(oldsym);
-  symbol_cache_remove(newsym);
+  symhash_remove(oldsym);
+  symhash_remove(newsym);
 
   for (prev=root; prev->next!=oldsym; prev=prev->next)
     assert(prev->next!=NULL);
@@ -3427,7 +3406,7 @@ SC_FUNC symbol *replace_symbol(symbol *root,symbol *oldsym,symbol *newsym)
   *oldsym=*newsym;
   *newsym=old;
   free_symbol(newsym);
-  symbol_cache_add(oldsym);
+  symhash_add(oldsym);
   return oldsym;
 }
 
@@ -3436,10 +3415,10 @@ SC_FUNC void rename_symbol(symbol *sym,const char *newname)
   const int isglobal=(sym->vclass==sGLOBAL);
 
   if (isglobal)
-    symbol_cache_remove(sym);
+    symhash_remove(sym);
   strcpy(sym->name,newname);
   if (isglobal)
-    symbol_cache_add(sym);
+    symhash_add(sym);
 }
 
 static symbol *find_symbol(const symbol *root,const char *name,int fnumber,int automaton,int *cmptag)
@@ -3449,10 +3428,8 @@ static symbol *find_symbol(const symbol *root,const char *name,int fnumber,int a
   int count=0;
   const int is_global=(root==&glbtab);
 
-  if (is_global) {
-    symbol **pcache_sym=(symbol **)hashtable_find(&symbol_cache_ht,namehash(name));
-    sym=(pcache_sym!=NULL) ? *pcache_sym : NULL;
-  } /* if */
+  if (is_global)
+    sym=*symhash_root(name);
 
   while (sym!=NULL) {
     if ( strcmp(name,sym->name)==0                          /* check name (different names may share a hash) */

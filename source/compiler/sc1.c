@@ -847,14 +847,13 @@ cleanup:
   delete_symbols(&loctab,0,TRUE,TRUE);    /* delete local variables if not yet
                                            * done (i.e. on a fatal error) */
   delete_symbols(&glbtab,0,TRUE,TRUE);
-  clear_sorted_symbols();
+  clear_symbol_indexes();
   clear_fileconsts();
   line_sym=NULL;
   free(pc_deprecate);
   pc_deprecate=NULL;
   free(pc_recstr);
   pc_recstr=NULL;
-  hashtable_term(&symbol_cache_ht);
   delete_consttable(&tagname_tab);
   memset(recent_tags,0,sizeof recent_tags);
   delete_consttable(&libname_tab);
@@ -1045,7 +1044,6 @@ static void initglobals(void)
   litq=NULL;             /* the literal queue */
   glbtab.next=NULL;      /* clear global variables/constants table */
   loctab.next=NULL;      /*   "   local      "    /    "       "   */
-  hashtable_init(&symbol_cache_ht, sizeof(symbol *),(16384/3*2),NULL); /* 16384 slots */
   tagname_tab.first=tagname_tab.last=NULL; /* tagname table */
   libname_tab.first=libname_tab.last=NULL; /* library table (#pragma library "..." syntax) */
 
