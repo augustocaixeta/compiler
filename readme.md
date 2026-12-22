@@ -1,6 +1,6 @@
 # Pawn Compiler, faster build
 
-<img src=".github/flags/us.svg" height="14" alt="US"> **English** | <img src=".github/flags/br.svg" height="14" alt="BR"> [Português](readme.pt-BR.md)
+<img src=".github/languages/en-current.svg" alt="English"> <a href="readme.pt-BR.md"><img src=".github/languages/pt-BR-other.svg" alt="Português"></a>
 
 > [!IMPORTANT]
 > This is a **modified version** of the open.mp Pawn compiler, not the official
