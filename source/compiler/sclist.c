@@ -120,27 +120,6 @@ static stringpair *find_stringpair(stringpair *cur,char *first,int matchlength)
   return NULL;
 }
 
-static int delete_stringpair(stringpair *root,stringpair *item)
-{
-  stringpair *cur;
-
-  assert(root!=NULL);
-  cur=root;
-  while (cur->next!=NULL) {
-    if (cur->next==item) {
-      cur->next=item->next;     /* unlink from list */
-      assert(item->first!=NULL);
-      assert(item->second!=NULL);
-      free(item->first);
-      free(item->second);
-      free(item);
-      return TRUE;
-    } /* if */
-    cur=cur->next;
-  } /* while */
-  return FALSE;
-}
-
 /* ----- string list functions ----------------------------------- */
 static stringlist *insert_string(stringlist *list,char *string)
 {
@@ -263,66 +242,75 @@ SC_FUNC void delete_pathtable(void)
 /* ----- text substitution patterns ------------------------------ */
 #if !defined NO_DEFINE
 
-static stringpair substpair = { NULL, NULL, NULL};  /* list of substitution pairs */
+/* the substitution pairs by the prefix of their patterns */
+#define SUBST_HASHSIZE  16384
+static stringpair *substtab[SUBST_HASHSIZE];
 
-static stringpair *substindex['z'-PUBLIC_CHAR+1]; /* quick index to first character */
-static void adjustindex(char c)
+/* the link to a pattern, or where to add it */
+static stringpair **subst_link(char *name,int length)
 {
-  stringpair *cur;
-  assert(c>='A' && c<='Z' || c>='a' && c<='z' || c=='_' || c==PUBLIC_CHAR);
-  assert(PUBLIC_CHAR<'A' && 'A'<'_' && '_'<'z');
+  stringpair **link;
+  unsigned int hash=0;
+  int i;
 
-  for (cur=substpair.next; cur!=NULL && cur->first[0]!=c; cur=cur->next)
-    /* nothing */;
-  substindex[(int)c-PUBLIC_CHAR]=cur;
+  assert(name!=NULL);
+  assert(length>0);
+  assert(*name>='A' && *name<='Z' || *name>='a' && *name<='z' || *name=='_' || *name==PUBLIC_CHAR);
+  for (i=0; i<length; i++)
+    hash=hash*31+(unsigned char)name[i];
+  link=&substtab[hash%SUBST_HASHSIZE];
+  while (*link!=NULL && ((*link)->matchlength!=length || memcmp((*link)->first,name,length)!=0))
+    link=&(*link)->next;
+  return link;
 }
 
 SC_FUNC stringpair *insert_subst(char *pattern,char *substitution,int prefixlen)
 {
-  stringpair *cur;
+  stringpair root;
+  stringpair **link;
 
   assert(pattern!=NULL);
   assert(substitution!=NULL);
-  if ((cur=insert_stringpair(&substpair,pattern,substitution,prefixlen))==NULL)
+  link=subst_link(pattern,prefixlen);
+  root.next=NULL;
+  if (insert_stringpair(&root,pattern,substitution,prefixlen)==NULL)
     error(103);       /* insufficient memory (fatal error) */
-  adjustindex(*pattern);
-  return cur;
+  root.next->next=*link;
+  *link=root.next;
+  return *link;
 }
 
 SC_FUNC stringpair *find_subst(char *name,int length)
 {
-  stringpair *item;
-  assert(name!=NULL);
-  assert(length>0);
-  assert(*name>='A' && *name<='Z' || *name>='a' && *name<='z' || *name=='_' || *name==PUBLIC_CHAR);
-  item=substindex[(int)*name-PUBLIC_CHAR];
-  if (item!=NULL)
-    item=find_stringpair(item,name,length);
-  return item;
+  return *subst_link(name,length);
 }
 
 SC_FUNC int delete_subst(char *name,int length)
 {
-  stringpair *item;
-  assert(name!=NULL);
-  assert(length>0);
-  assert(*name>='A' && *name<='Z' || *name>='a' && *name<='z' || *name=='_' || *name==PUBLIC_CHAR);
-  item=substindex[(int)*name-PUBLIC_CHAR];
-  if (item!=NULL)
-    item=find_stringpair(item,name,length);
+  stringpair **link=subst_link(name,length);
+  stringpair *item=*link;
+
   if (item==NULL)
     return FALSE;
-  delete_stringpair(&substpair,item);
-  adjustindex(*name);
+  *link=item->next;
+  free(item->first);
+  free(item->second);
+  free(item);
   return TRUE;
 }
 
 SC_FUNC void delete_substtable(void)
 {
+  stringpair root;
   int i;
-  delete_stringpairtable(&substpair);
-  for (i=0; i<arraysize(substindex); i++)
-    substindex[i]=NULL;
+
+  for (i=0; i<SUBST_HASHSIZE; i++) {
+    if (substtab[i]!=NULL) {
+      root.next=substtab[i];
+      delete_stringpairtable(&root);
+      substtab[i]=NULL;
+    } /* if */
+  } /* for */
 }
 
 #endif /* !defined NO_SUBST */
