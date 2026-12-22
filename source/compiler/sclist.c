@@ -31,10 +31,17 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include "sc.h"
 
 #if defined FORTIFY
   #include <alloc/fortify.h>
+#endif
+
+#if defined __WIN32__ || defined _WIN32 || defined _Windows
+  #if !defined S_ISDIR
+    #define S_ISDIR(m) (((m) & _S_IFDIR) == _S_IFDIR)
+  #endif
 #endif
 
 /* a "private" implementation of strdup(), so that porting
@@ -338,6 +345,140 @@ SC_FUNC void delete_sourcefiletable(void)
 {
   delete_stringtable(&sourcefiles);
   assert(sourcefiles.strings==NULL);
+}
+
+
+/* ----- source texts -------------------------------------------- */
+#define SRCTEXT_HASHSIZE  1024
+static srctext *srctexts[SRCTEXT_HASHSIZE];
+
+static void read_srctext(srctext *src)
+{
+  unsigned char line[sLINEMAX+1];
+  struct stat st;
+  int size,len;
+  void *fp;
+
+  if ((fp=pc_opensrc(src->name))==NULL)
+    return;
+  size=sLINEMAX;
+  if (stat(src->name,&st)==0) {
+    if (S_ISDIR(st.st_mode)) {  /* ignore directories with the same name */
+      pc_closesrc(fp);
+      return;
+    } /* if */
+    size=(int)st.st_size;
+  } /* if */
+  size+=2;
+  if ((src->text=(unsigned char *)malloc(size))==NULL)
+    error(103);                 /* insufficient memory */
+
+  while (pc_readsrc(fp,line,arraysize(line))!=NULL) {
+    len=strlen((char *)line);
+    if (src->length+len+2>size) {
+      unsigned char *text;
+      size=2*size+len+2;
+      if ((text=(unsigned char *)realloc(src->text,size))==NULL)
+        error(103);             /* insufficient memory */
+      src->text=text;
+    } /* if */
+    memcpy(src->text+src->length,line,len);
+    src->length+=len;
+    /* a line ends at a zero byte */
+    if ((len==0 || line[len-1]!='\n') && len<arraysize(line)-1 && !pc_eofsrc(fp))
+      src->text[src->length++]='\0';
+  } /* while */
+  src->text[src->length]='\0';
+  pc_closesrc(fp);
+}
+
+SC_FUNC srcfile *srcopen(char *filename)
+{
+  srctext *src;
+  srcfile *file;
+  unsigned int hash=0;
+  char *ptr;
+
+  for (ptr=filename; *ptr!='\0'; ptr++)
+    hash=hash*31+(unsigned char)*ptr;
+  hash%=SRCTEXT_HASHSIZE;
+  for (src=srctexts[hash]; src!=NULL && strcmp(src->name,filename)!=0; src=src->next)
+    /* nothing */;
+  if (src==NULL) {
+    if ((src=(srctext *)calloc(1,sizeof(srctext)))==NULL)
+      error(103);               /* insufficient memory */
+    src->next=srctexts[hash];
+    srctexts[hash]=src;
+    if ((src->name=duplicatestring(filename))==NULL)
+      error(103);               /* insufficient memory */
+    src->utf8=-1;
+    read_srctext(src);
+  } /* if */
+  if (src->text==NULL)
+    return NULL;
+
+  if ((file=(srcfile *)malloc(sizeof(srcfile)))==NULL)
+    error(103);                 /* insufficient memory */
+  file->src=src;
+  file->pos=0;
+  file->eof=FALSE;
+  return file;
+}
+
+SC_FUNC void srcclose(srcfile *file)
+{
+  assert(file!=NULL);
+  free(file);
+}
+
+SC_FUNC void srcseek(srcfile *file,int pos)
+{
+  assert(file!=NULL);
+  assert(pos>=0 && pos<=file->src->length);
+  file->pos=pos;
+  file->eof=FALSE;
+}
+
+SC_FUNC char *srcgets(srcfile *file,unsigned char *target,int maxchars)
+{
+  const unsigned char *text=file->src->text+file->pos;
+  const unsigned char *ptr;
+  int count=file->src->length-file->pos;
+
+  if (count==0) {
+    file->eof=TRUE;
+    return NULL;
+  } /* if */
+  if (count>=maxchars)
+    count=maxchars-1;
+  else if (memchr(text,'\n',count)==NULL)
+    file->eof=TRUE;             /* no line end before the end of the text */
+  if ((ptr=(const unsigned char *)memchr(text,'\n',count))!=NULL)
+    count=(int)(ptr-text)+1;
+  memcpy(target,text,count);
+  target[count]='\0';
+  file->pos+=count;
+  /* see read_srctext() for a zero byte in the line */
+  if ((ptr=(const unsigned char *)memchr(text,'\0',count))!=NULL) {
+    file->pos-=count-((int)(ptr-text)+1);
+    file->eof=FALSE;
+  } /* if */
+  return (char *)target;
+}
+
+SC_FUNC void delete_srctexttable(void)
+{
+  int i;
+
+  for (i=0; i<SRCTEXT_HASHSIZE; i++) {
+    while (srctexts[i]!=NULL) {
+      srctext *src=srctexts[i];
+      srctexts[i]=src->next;
+      free(src->name);
+      free(src->text);
+      free(src);
+    } /* while */
+  } /* for */
 }
 
 

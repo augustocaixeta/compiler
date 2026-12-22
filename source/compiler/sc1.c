@@ -526,7 +526,7 @@ int pc_compile(int argc, char *argv[])
   char incfname[_MAX_PATH];
   char codepage[MAXCODEPAGE+1];
   FILE *binf;
-  void *inpfmark;
+  int inpfmark;
   int lcl_packstr,lcl_needsemicolon,lcl_tabsize;
   #if !defined SC_LIGHT
     int hdrsize=0;
@@ -613,7 +613,7 @@ int pc_compile(int argc, char *argv[])
   } else {
     strcpy(inpfname,get_sourcefile(0));
   } /* if */
-  inpf_org=(FILE*)pc_opensrc(inpfname);
+  inpf_org=srcopen(inpfname);
   if (inpf_org==NULL)
     error(100,inpfname);
   freading=TRUE;
@@ -630,13 +630,13 @@ int pc_compile(int argc, char *argv[])
   } /* if */
   setconstants();               /* set predefined constants and tagnames */
   for (i=0; i<skipinput; i++)   /* skip lines in the input file */
-    if (pc_readsrc(inpf_org,pline,sLINEMAX)!=NULL)
+    if (srcgets(inpf_org,pline,sLINEMAX)!=NULL)
       fline++;                  /* keep line number up to date */
   skipinput=fline;
   sc_status=statFIRST;
   /* do the first pass through the file (or possibly two or more "first passes") */
   sc_parsenum=0;
-  inpfmark=pc_getpossrc(inpf_org);
+  inpfmark=inpf_org->pos;
   do {
     /* reset "defined" flag of all functions and global variables */
     reduce_referrers(&glbtab);
@@ -654,7 +654,7 @@ int pc_compile(int argc, char *argv[])
     /* reset the source file */
     inpf=inpf_org;
     freading=TRUE;
-    pc_resetsrc(inpf,inpfmark); /* reset file position */
+    srcseek(inpf,inpfmark);     /* reset file position */
     fline=skipinput;            /* reset line number */
     sc_reparse=FALSE;           /* assume no extra passes */
     sc_status=statFIRST;        /* resetglobals() resets it to IDLE */
@@ -740,7 +740,7 @@ int pc_compile(int argc, char *argv[])
   /* reset the source file */
   inpf=inpf_org;
   freading=TRUE;
-  pc_resetsrc(inpf,inpfmark);   /* reset file position */
+  srcseek(inpf,inpfmark);       /* reset file position */
   fline=skipinput;              /* reset line number */
   lexinit();                    /* clear internal flags of lex() */
   if (sc_listing)
@@ -775,10 +775,11 @@ int pc_compile(int argc, char *argv[])
     error(13);                  /* no entry point (no public functions) */
 
 cleanup:
-  if (inpf!=NULL) {             /* main source file is not closed, do it now */
-    pc_closesrc(inpf);
-    inpf=NULL;
-  }
+  if (inpf!=NULL && inpf!=inpf_org)
+    srcclose(inpf);
+  if (inpf_org!=NULL)           /* main source file is not closed, do it now */
+    srcclose(inpf_org);
+  inpf=inpf_org=NULL;
   /* write the binary file (the file is already open) */
   if (!(sc_asmfile || sc_listing) && errnum==0 && jmpcode==0) {
     assert(binf!=NULL);
@@ -858,6 +859,7 @@ cleanup:
   delete_aliastable();
   delete_pathtable();
   delete_sourcefiletable();
+  delete_srctexttable();
   delete_dbgstringtable();
   #if !defined NO_DEFINE
     delete_substtable();

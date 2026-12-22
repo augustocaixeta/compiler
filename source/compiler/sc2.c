@@ -27,7 +27,6 @@
 #include <string.h>
 #include <ctype.h>
 #include <math.h>
-#include <sys/stat.h>
 #include "lstring.h"
 #include "sc.h"
 #if defined LINUX || defined __FreeBSD__ || defined __OpenBSD__
@@ -36,12 +35,6 @@
 
 #if defined FORTIFY
   #include <alloc/fortify.h>
-#endif
-
-#if defined __WIN32__ || defined _WIN32 || defined _Windows
-  #if !defined S_ISDIR
-    #define S_ISDIR(m) (((m) & _S_IFDIR) == _S_IFDIR)
-  #endif
 #endif
 
 /* flags for litchar() */
@@ -137,8 +130,7 @@ SC_FUNC int plungequalifiedfile(char *name,char new_extensions)
   unsigned int skipped_extensions = new_extensions ? 0 : 1;
   static char extensions[][6] = { "", ".inc", ".p", ".pawn", ".pwn" };
   int found;
-  struct stat st;
-  FILE *fp;
+  srcfile *fp;
   char *path;
   char *real_path;
   char *ext;
@@ -171,9 +163,7 @@ SC_FUNC int plungequalifiedfile(char *name,char new_extensions)
             *ptr=DIRSEP_CHAR;
       }
     #endif
-    stat(real_path, &st);
-    if (!S_ISDIR(st.st_mode))   /* ignore directories with the same name */
-      fp=(FILE*)pc_opensrc(real_path);
+    fp=srcopen(real_path);
     if (fp==NULL) {
       *ext='\0';                /* on failure, restore filename */
       found=FALSE;
@@ -367,11 +357,11 @@ static void readline(unsigned char *line)
   num=sLINEMAX;
   cont=FALSE;
   do {
-    if (inpf==NULL || pc_eofsrc(inpf)) {
+    if (inpf==NULL || inpf->eof) {
       if (cont)
         error(49);        /* invalid line continuation */
       if (inpf!=NULL && inpf!=inpf_org)
-        pc_closesrc(inpf);
+        srcclose(inpf);
       i=POPSTK_I();
       if (i==-1) {        /* All's done; popstk() returns "stack is empty" */
         freading=FALSE;
@@ -397,13 +387,13 @@ static void readline(unsigned char *line)
       curlibrary=(constvalue *)POPSTK_P();
       free(inpfname);           /* return memory allocated for the include file name */
       inpfname=(char *)POPSTK_P();
-      inpf=(FILE *)POPSTK_P();
+      inpf=(srcfile *)POPSTK_P();
       insert_dbgfile(inpfname);
       setfiledirect(inpfname);
       listline=-1;              /* force a #line directive when changing the file */
     } /* if */
 
-    if (pc_readsrc(inpf,line,num)==NULL) {
+    if (srcgets(inpf,line,num)==NULL) {
       *line='\0';     /* delete line */
       cont=FALSE;
     } else {
@@ -417,7 +407,7 @@ static void readline(unsigned char *line)
       } /* if */
       cont=FALSE;
       /* check whether a full line was read */
-      if (strchr((char*)line,'\n')==NULL && !pc_eofsrc(inpf))
+      if (strchr((char*)line,'\n')==NULL && !inpf->eof)
         error(75);      /* line too long */
       /* check if the next line must be concatenated to this line */
       if ((ptr=(unsigned char*)strchr((char*)line,'\n'))==NULL)
@@ -1428,7 +1418,7 @@ static int command(void)
       check_empty(lptr);
       assert(inpf!=NULL);
       if (inpf!=inpf_org)
-        pc_closesrc(inpf);
+        srcclose(inpf);
       inpf=NULL;
     } /* if */
     break;

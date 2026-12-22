@@ -886,6 +886,21 @@ SC_FUNC void stgdel(int index,cell code_index);
 SC_FUNC int stgget(int *index,cell *code_index);
 SC_FUNC void stgset(int onoff);
 
+/* most files are opened many times, so their texts stay in memory */
+typedef struct s_srctext {
+  struct s_srctext *next;
+  char *name;
+  unsigned char *text;  /* NULL if the file cannot be opened */
+  int length;
+  int utf8;             /* -1 before scan_utf8() */
+} srctext;
+
+typedef struct s_srcfile {
+  srctext *src;
+  int pos;
+  int eof;              /* like feof(), only set by reading past the end */
+} srcfile;
+
 /* function prototypes in SCLIST.C */
 SC_FUNC char* duplicatestring(const char* sourcestring);
 SC_FUNC stringpair *insert_alias(char *name,char *alias);
@@ -901,6 +916,11 @@ SC_FUNC void delete_substtable(void);
 SC_FUNC stringlist *insert_sourcefile(char *string);
 SC_FUNC char *get_sourcefile(int index);
 SC_FUNC void delete_sourcefiletable(void);
+SC_FUNC srcfile *srcopen(char *filename);
+SC_FUNC void srcclose(srcfile *file);
+SC_FUNC void srcseek(srcfile *file,int pos);
+SC_FUNC char *srcgets(srcfile *file,unsigned char *target,int maxchars);
+SC_FUNC void delete_srctexttable(void);
 SC_FUNC stringlist *insert_docstring(char *string);
 SC_FUNC char *get_docstring(int index);
 SC_FUNC void delete_docstring(int index);
@@ -938,7 +958,7 @@ SC_FUNC int cp_path(const char *root,const char *directory);
 SC_FUNC int cp_set(const char *name);
 SC_FUNC cell cp_translate(const unsigned char *string,const unsigned char **endptr);
 SC_FUNC cell get_utf8_char(const unsigned char *string,const unsigned char **endptr);
-SC_FUNC int scan_utf8(FILE *fp,const char *filename);
+SC_FUNC int scan_utf8(srcfile *file,const char *filename);
 
 /* function prototypes in SCSTATE.C */
 SC_FUNC constvalue *automaton_add(const char *name);
@@ -1040,8 +1060,8 @@ SC_VDECL char *sc_tokens[];
 SC_VDECL constvalue_root sc_automaton_tab; /* automaton table */
 SC_VDECL constvalue_root sc_state_tab;     /* state table */
 
-SC_VDECL FILE *inpf;          /* file read from (source or include) */
-SC_VDECL FILE *inpf_org;      /* main source file */
+SC_VDECL srcfile *inpf;       /* file read from (source or include) */
+SC_VDECL srcfile *inpf_org;   /* main source file */
 SC_VDECL FILE *outf;          /* file written to */
 
 SC_VDECL jmp_buf errbuf;      /* target of longjmp() on a fatal error */

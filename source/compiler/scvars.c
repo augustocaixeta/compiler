@@ -129,8 +129,8 @@ SC_VDEFINE char *sc_tokens[] = {
 SC_VDEFINE constvalue_root sc_automaton_tab = { NULL, NULL}; /* automaton table */
 SC_VDEFINE constvalue_root sc_state_tab = { NULL, NULL};   /* state table */
 
-SC_VDEFINE FILE *inpf    = NULL;   /* file read from (source or include) */
-SC_VDEFINE FILE *inpf_org= NULL;   /* main source file */
+SC_VDEFINE srcfile *inpf    = NULL;/* file read from (source or include) */
+SC_VDEFINE srcfile *inpf_org= NULL;/* main source file */
 SC_VDEFINE FILE *outf    = NULL;   /* (intermediate) text file written to */
 
 SC_VDEFINE jmp_buf errbuf;
