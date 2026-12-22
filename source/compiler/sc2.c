@@ -1778,29 +1778,14 @@ static const unsigned char *skippgroup(const unsigned char *string)
   return string;
 }
 
-static char *strdel(char *str,size_t len)
-{
-  size_t length=strlen(str);
-  if (len>length)
-    len=length;
-  memmove(str, str+len, length-len+1);  /* include EOS byte */
-  return str;
-}
-
-static char *strins(char *dest,char *src,size_t srclen)
-{
-  size_t destlen=strlen(dest);
-  assert(srclen<=strlen(src));
-  memmove(dest+srclen, dest, destlen+1);/* include EOS byte */
-  memcpy(dest, src, srclen);
-  return dest;
-}
-
 static int substpattern(unsigned char *line,size_t buffersize,char *pattern,char *substitution)
 {
   int prefixlen;
   const unsigned char *p,*s,*e;
-  unsigned char *args[10];
+  struct {
+    const unsigned char *text;  /* NULL if there is no such parameter */
+    int length;
+  } args[10];
   int match,arg,len,instring;
 
   memset(args,0,sizeof args);
@@ -1832,19 +1817,15 @@ static int substpattern(unsigned char *line,size_t buffersize,char *pattern,char
         while (*e!=*p && *e!='\0' && *e!='\n') {
           if (is_startstring(e))              /* skip strings */
             e=skipstring(e);
-          else if (strchr("({[",*e)!=NULL)    /* skip parenthized groups */
+          else if (*e=='(' || *e=='{' || *e=='[') /* skip parenthized groups */
             e=skippgroup(e);
           if (*e!='\0')
             e++;      /* skip non-alphapetic character (or closing quote of
                        * a string, or the closing parenthesis of a group) */
         } /* while */
         /* store the parameter (overrule any earlier) */
-        free(args[arg]);
-        len=(int)(e-s);
-        args[arg]=(unsigned char*)malloc(len+1);
-        if (args[arg]==NULL)
-          error(103); /* insufficient memory */
-        strlcpy((char*)args[arg],(char*)s,len+1);
+        args[arg].text=s;
+        args[arg].length=(int)(e-s);
         /* character behind the pattern was matched too */
         if (*e==*p) {
           s=e+1;
@@ -1899,8 +1880,8 @@ static int substpattern(unsigned char *line,size_t buffersize,char *pattern,char
       if (*e=='%' && isdigit(*(e+1)) && !instring) {
         arg=*(e+1)-'0';
         assert(arg>=0 && arg<=9);
-        if (args[arg]!=NULL)
-          len+=strlen((char*)args[arg]);
+        if (args[arg].text!=NULL)
+          len+=args[arg].length;
         else
           len+=2;     /* copy '%' plus digit */
         e++;          /* skip %, digit is skipped later */
@@ -1916,33 +1897,33 @@ static int substpattern(unsigned char *line,size_t buffersize,char *pattern,char
       match=FALSE;    /* skip the prefix, the same substitution would fail forever */
     } else {
       /* substitute pattern */
+      unsigned char text[sLINEMAX+1];
+      unsigned char *t=text;
       instring=0;
-      strdel((char*)line,(int)(s-line));
-      for (e=(unsigned char*)substitution,s=line; *e!='\0'; e++) {
+      for (e=(unsigned char*)substitution; *e!='\0'; e++) {
         if (*e=='%' && isdigit(*(e+1)) && !instring) {
           arg=*(e+1)-'0';
           assert(arg>=0 && arg<=9);
-          if (args[arg]!=NULL) {
-            strins((char*)s,(char*)args[arg],strlen((char*)args[arg]));
-            s+=strlen((char*)args[arg]);
+          if (args[arg].text!=NULL) {
+            memcpy(t,args[arg].text,args[arg].length);
+            t+=args[arg].length;
           } else {
             error(236); /* parameter does not exist, incorrect #define pattern */
-            strins((char*)s,(char*)e,2);
-            s+=2;
+            *t++=*e;
+            *t++=*(e+1);
           } /* if */
           e++;          /* skip %, digit is skipped later */
         } else {
           if (*e=='"')
             instring=!instring;
-          strins((char*)s,(char*)e,1);
-          s++;
+          *t++=*e;
         } /* if */
       } /* for */
+      assert((int)(t-text)==len);
+      memmove(line+len,s,strlen((char*)s)+1);
+      memcpy(line,text,len);
     } /* if */
   } /* if */
-
-  for (arg=0; arg<10; arg++)
-    free(args[arg]);
 
   return match;
 }
