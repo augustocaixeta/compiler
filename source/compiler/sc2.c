@@ -3417,7 +3417,7 @@ static symbol *find_symbol(const symbol *root,const char *name,int fnumber,int a
   } /* if */
 
   while (sym!=NULL) {
-    if ( (is_global || strcmp(name,sym->name)==0)           /* check name */
+    if ( strcmp(name,sym->name)==0                          /* check name (different names may share a hash) */
         && (sym->parent==NULL || sym->ident==iCONSTEXPR)    /* sub-types (hierarchical types) are skipped, except for enum fields */
         && (sym->fnumber<0 || sym->fnumber==fnumber))       /* check file number for scope */
     {
