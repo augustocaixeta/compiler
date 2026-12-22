@@ -3298,6 +3298,33 @@ SC_FUNC void delete_symbols(symbol *root,int level,int delete_labels,int delete_
   } /* while */
 }
 
+/* Other symbols may refer to "oldsym", so it is kept with the contents of
+ * "newsym", which is freed.
+ */
+SC_FUNC symbol *replace_symbol(symbol *root,symbol *oldsym,symbol *newsym)
+{
+  symbol *prev;
+  symbol old;
+
+  assert(oldsym!=newsym && oldsym->vclass==sGLOBAL && newsym->vclass==sGLOBAL);
+  symbol_cache_remove(oldsym);
+  symbol_cache_remove(newsym);
+
+  for (prev=root; prev->next!=oldsym; prev=prev->next)
+    assert(prev->next!=NULL);
+  prev->next=oldsym->next;
+  for (prev=root; prev->next!=newsym; prev=prev->next)
+    assert(prev->next!=NULL);
+  prev->next=oldsym;
+
+  old=*oldsym;
+  *oldsym=*newsym;
+  *newsym=old;
+  free_symbol(newsym);
+  symbol_cache_add(oldsym);
+  return oldsym;
+}
+
 SC_FUNC void rename_symbol(symbol *sym,const char *newname)
 {
   const int isglobal=(sym->vclass==sGLOBAL);

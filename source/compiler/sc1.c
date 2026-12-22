@@ -3472,12 +3472,13 @@ static int operatorname(char *name)
   return opertok;
 }
 
-static int operatoradjust(int opertok,symbol *sym,char *opername,int resulttag)
+static int operatoradjust(int opertok,symbol **psym,char *opername,int resulttag)
 {
   int tags[2]={0,0};
   int count=0;
   arginfo *arg;
   char tmpname[sNAMEMAX+1];
+  symbol *sym=*psym;
   symbol *oldsym;
 
   if (opertok==0)
@@ -3543,7 +3544,7 @@ static int operatoradjust(int opertok,symbol *sym,char *opername,int resulttag)
     for (i=0; i<oldsym->numrefers; i++)
       if (oldsym->refer[i]!=NULL)
         refer_symbol(sym,oldsym->refer[i]);
-    delete_symbol(&glbtab,oldsym);
+    sym=*psym=replace_symbol(&glbtab,oldsym,sym);
   } /* if */
   rename_symbol(sym,tmpname);
 
@@ -3866,7 +3867,7 @@ static void funcstub(int fnative)
   declargs(sym,FALSE);
   /* "declargs()" found the ")" */
   sc_attachdocumentation(sym);  /* attach any documentation to the function */
-  if (!operatoradjust(opertok,sym,symbolname,tag))
+  if (!operatoradjust(opertok,&sym,symbolname,tag))
     sym->usage &= ~uDEFINE;
   if (fpublic && opertok!=0) {
     char symname[2*sNAMEMAX+16];  /* allow space for user defined operators */
@@ -4040,7 +4041,7 @@ static int newfunc(char *firstname,int firsttag,int fpublic,int fstatic,int stoc
   pc_deprecate=NULL;
   /* declare all arguments */
   argcnt=declargs(sym,TRUE);
-  opererror=!operatoradjust(opertok,sym,symbolname,tag);
+  opererror=!operatoradjust(opertok,&sym,symbolname,tag);
   if (fpublic && opertok!=0) {
     char symname[2*sNAMEMAX+16];  /* allow space for user defined operators */
     funcdisplayname(symname,sym->name);
