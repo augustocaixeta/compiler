@@ -3109,6 +3109,49 @@ static void symbol_cache_remove(symbol *sym)
   } /* if */
 }
 
+/* The global symbols without the user-defined operators: these get their names
+ * after they are added, so they may be out of order in the list.
+ */
+static symbol **sorted_syms=NULL;
+static int sorted_count=0,sorted_size=0;
+
+static int sorted_lower_bound(const char *name)
+{
+  int low=0,high=sorted_count;
+
+  while (low<high) {
+    int mid=(low+high)/2;
+    if (strcmp(sorted_syms[mid]->name,name)<0)
+      low=mid+1;
+    else
+      high=mid;
+  } /* while */
+  return low;
+}
+
+static void sorted_insert(int index,symbol *sym)
+{
+  assert(index>=0 && index<=sorted_count);
+  if (sorted_count==sorted_size) {
+    int newsize= (sorted_size==0) ? 4096 : 2*sorted_size;
+    symbol **syms=(symbol **)realloc(sorted_syms,newsize*sizeof(symbol *));
+    if (syms==NULL)
+      error(103);       /* insufficient memory */
+    sorted_syms=syms;
+    sorted_size=newsize;
+  } /* if */
+  memmove(&sorted_syms[index+1],&sorted_syms[index],(sorted_count-index)*sizeof(symbol *));
+  sorted_syms[index]=sym;
+  sorted_count++;
+}
+
+SC_FUNC void clear_sorted_symbols(void)
+{
+  free(sorted_syms);
+  sorted_syms=NULL;
+  sorted_count=sorted_size=0;
+}
+
 /* The local variable table must be searched backwards, so that the deepest
  * nesting of local variables is searched first. The simplest way to do
  * this is to insert all new items at the head of the list.
@@ -3118,16 +3161,23 @@ static void symbol_cache_remove(symbol *sym)
 static symbol *add_symbol(symbol *root,symbol *entry,int sort)
 {
   symbol *newsym;
+  int index=0;
 
-  if (sort)
+  if (sort) {
+    index=sorted_lower_bound(entry->name);
+    if (index>0)
+      root=sorted_syms[index-1];
     while (root->next!=NULL && strcmp(entry->name,root->next->name)>0)
       root=root->next;
+  } /* if */
 
   if ((newsym=(symbol *)malloc(sizeof(symbol)))==NULL)
     error(103);
   memcpy(newsym,entry,sizeof(symbol));
   newsym->next=root->next;
   root->next=newsym;
+  if (sort && alpha(*newsym->name))
+    sorted_insert(index,newsym);
   newsym->htnext=NULL;
   if (newsym->vclass==sGLOBAL)
     symbol_cache_add(newsym);
@@ -3186,6 +3236,17 @@ SC_FUNC void delete_symbol(symbol *root,symbol *sym)
    * in the table pointed at by "root")
    */
   assert(root!=sym);
+  if (root==&glbtab && alpha(*sym->name)) {
+    int index=sorted_lower_bound(sym->name);
+    while (sorted_syms[index]!=sym) {
+      index++;
+      assert(index<sorted_count);
+    } /* while */
+    if (index>0)
+      root=sorted_syms[index-1];
+    sorted_count--;
+    memmove(&sorted_syms[index],&sorted_syms[index+1],(sorted_count-index)*sizeof(symbol *));
+  } /* if */
   while (root->next!=sym) {
     root=root->next;
     assert(root!=NULL);
@@ -3201,6 +3262,11 @@ SC_FUNC void delete_symbols(symbol *root,int level,int delete_labels,int delete_
   symbol *sym,*parent_sym;
   constvalue *stateptr;
   int mustdelete;
+  const int is_global=(root==&glbtab);
+
+  assert(!is_global || level==0);
+  if (is_global)
+    sorted_count=0;     /* the symbols that stay are added again */
 
   /* erase only the symbols with a deeper nesting level than the
    * specified nesting level */
@@ -3293,6 +3359,8 @@ SC_FUNC void delete_symbols(symbol *root,int level,int delete_labels,int delete_
        */
       if (sym->ident==iFUNCTN && !alpha(*sym->name))
         sym->usage &= ~uPROTOTYPED;
+      if (is_global && alpha(*sym->name))
+        sorted_syms[sorted_count++]=sym;
       root=sym;                 /* skip the symbol */
     } /* if */
   } /* while */

@@ -843,6 +843,7 @@ cleanup:
   delete_symbols(&loctab,0,TRUE,TRUE);    /* delete local variables if not yet
                                            * done (i.e. on a fatal error) */
   delete_symbols(&glbtab,0,TRUE,TRUE);
+  clear_sorted_symbols();
   line_sym=NULL;
   free(pc_deprecate);
   pc_deprecate=NULL;
