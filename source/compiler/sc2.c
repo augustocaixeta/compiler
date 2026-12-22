@@ -57,6 +57,21 @@ static void rectok(char *tokptr,int whitespace);
 #define HANDLED_ELSE  4 /* bit field in "#if" stack */
 #define SKIPPING      (skiplevel>0 && (ifstack[skiplevel-1] & SKIPMODE)==SKIPMODE)
 
+#define CHR_ALPHA     1 /* with "_" and PUBLIC_CHAR */
+#define CHR_DIGIT     2
+#define CHR_COMMENT   4 /* has a meaning in stripcomment() */
+static const unsigned char chrtypes[256]={
+  4,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+  0,4,4,0,0,0,0,4,0,0,0,0,0,0,0,4,
+  2,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,
+  1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+  1,1,1,1,1,1,1,1,1,1,1,0,4,0,0,1,
+  0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
+  1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0
+};
+#define CHRTYPE(c)    chrtypes[(unsigned char)(c)]
+
 static short icomment;  /* currently in multiline comment? */
 static short imlstring; /* currently in multiline string? */
 static char ifstack[sCOMP_STACK]; /* "#if" stack */
@@ -349,7 +364,7 @@ static void doinclude(int silent)
  */
 static void readline(unsigned char *line)
 {
-  int i,num,cont;
+  int i,num,cont,len;
   unsigned char *ptr;
 
   if (lptr==term_expr)
@@ -406,11 +421,13 @@ static void readline(unsigned char *line)
           memmove(line,ptr,strlen((char*)ptr)+1);
       } /* if */
       cont=FALSE;
+      len=strlen((char*)line);
+      ptr= (len>0 && line[len-1]=='\n') ? line+len-1 : NULL;
       /* check whether a full line was read */
-      if (strchr((char*)line,'\n')==NULL && !inpf->eof)
+      if (ptr==NULL && !inpf->eof)
         error(75);      /* line too long */
       /* check if the next line must be concatenated to this line */
-      if ((ptr=(unsigned char*)strchr((char*)line,'\n'))==NULL)
+      if (ptr==NULL)
         ptr=(unsigned char*)strchr((char*)line,'\r');
       if (ptr!=NULL && ptr>line) {
         assert(*(ptr+1)=='\0'); /* '\n' or '\r' should be last in the string */
@@ -423,10 +440,11 @@ static void readline(unsigned char *line)
            */
           *ptr++='\a';
           *ptr='\0';    /* erase '\n' (and any trailing whitespace) */
+          len=(int)(ptr-line);
         } /* if */
       } /* if */
-      num-=strlen((char*)line);
-      line+=strlen((char*)line);
+      num-=len;
+      line+=len;
     } /* if */
     fline+=1;
     setlineconst(fline);
@@ -633,6 +651,12 @@ static int stripcomment(unsigned char *line)
           if (*line!='!')
             rawmode=0;
           line+=1;
+          if (incommand==0 && (CHRTYPE(*line) & CHR_COMMENT)==0) {
+            rawmode=0;
+            do {
+              line+=1;
+            } while ((CHRTYPE(*line) & CHR_COMMENT)==0);
+          } /* if */
         } /* if */
       } /* if */
     } /* if */
@@ -1946,7 +1970,7 @@ static void substallpatterns(unsigned char *line,int buffersize)
     if (*start=='\0')
       break;            /* abort loop on error */
     /* if matching the operator "defined", skip it plus the symbol behind it */
-    if (strncmp((char*)start,"defined",7)==0 && *(start+7)<=' ') {
+    if (*start=='d' && strncmp((char*)start,"defined",7)==0 && *(start+7)<=' ') {
       start+=7;         /* skip "defined" */
       /* skip white space & parentheses */
       while ((*start<=' ' && *start!='\0') || *start=='(')
@@ -2285,8 +2309,13 @@ static cell _lexval;
 static char _lexstr[sLINEMAX+1];
 static int _lexnewline;
 
+static short tokfirst[256];     /* by first character, 0 if there is none */
+static short toknext[tLAST-tFIRST+1];
+
 SC_FUNC void lexinit(void)
 {
+  int i;
+
   stkidx=0;             /* index for pushstk() and popstk() */
   iflevel=0;            /* preprocessor: nesting of "#if" is currently 0 */
   skiplevel=0;          /* preprocessor: not currently skipping */
@@ -2294,12 +2323,18 @@ SC_FUNC void lexinit(void)
   imlstring=0;          /* currently not in a multiline string */
   _pushed=FALSE;        /* no token pushed back into lex */
   _lexnewline=FALSE;
+
+  memset(tokfirst,0,sizeof tokfirst);
+  for (i=tLAST; i>=tFIRST; i--) {
+    short *first=&tokfirst[(unsigned char)*sc_tokens[i-tFIRST]];
+    toknext[i-tFIRST]=*first;
+    *first=(short)i;
+  } /* for */
 }
 
 SC_FUNC int lex(cell *lexvalue,char **lexsym)
 {
   int i,toolong,newline,stringflags;
-  char **tokptr;
   const unsigned char *starttoken;
 
   if (_pushed) {
@@ -2344,40 +2379,27 @@ SC_FUNC int lex(cell *lexvalue,char **lexsym)
         stmtindent++;
   } /* if */
 
-  i=tFIRST;
-  tokptr=sc_tokens;
-  while (i<=tMIDDLE) {  /* match multi-character operators */
-    if (*lptr==**tokptr && match(*tokptr,FALSE)) {
+  /* match multi-character operators, reserved words and compiler directives */
+  for (i=tokfirst[*lptr]; i!=0; i=toknext[i-tFIRST]) {
+    char *token=sc_tokens[i-tFIRST];
+    if (match(token,i>tMIDDLE)) {
       _lextok=i;
+      if (i>tMIDDLE)
+        errorset(sRESET,0); /* reset error flag (clear the "panic mode")*/
       if (pc_docexpr)   /* optionally concatenate to documentation string */
-        insert_autolist(*tokptr);
+        insert_autolist(token);
       if (pc_isrecording)
-        rectok(*tokptr,iskipwspace);
+        rectok(token,iskipwspace);
       return _lextok;
     } /* if */
-    i+=1;
-    tokptr+=1;
-  } /* while */
-  while (i<=tLAST) {    /* match reserved words and compiler directives */
-    if (*lptr==**tokptr && match(*tokptr,TRUE)) {
-      _lextok=i;
-      errorset(sRESET,0); /* reset error flag (clear the "panic mode")*/
-      if (pc_docexpr)   /* optionally concatenate to documentation string */
-        insert_autolist(*tokptr);
-      if (pc_isrecording)
-        rectok(*tokptr,iskipwspace);
-      return _lextok;
-    } /* if */
-    i+=1;
-    tokptr+=1;
-  } /* while */
+  } /* for */
 
   starttoken=lptr;      /* save start pointer (for concatenating to documentation string) */
-  if ((i=number(&_lexval,lptr))!=0) {   /* number */
+  if ((CHRTYPE(*lptr) & CHR_DIGIT)!=0 && (i=number(&_lexval,lptr))!=0) {        /* number */
     _lextok=tNUMBER;
     *lexvalue=_lexval;
     lptr+=i;
-  } else if ((i=ftoi(&_lexval,lptr))!=0) {
+  } else if ((CHRTYPE(*lptr) & CHR_DIGIT)!=0 && (i=ftoi(&_lexval,lptr))!=0) {
     _lextok=tRATIONAL;
     *lexvalue=_lexval;
     lptr+=i;
@@ -2912,7 +2934,7 @@ static cell litchar(const unsigned char **lptr,int flags)
  */
 static int alpha(char c)
 {
-  return (isalpha(c) || c=='_' || c==PUBLIC_CHAR);
+  return (CHRTYPE(c) & CHR_ALPHA)!=0;
 }
 
 /*  alphanum
@@ -2921,7 +2943,7 @@ static int alpha(char c)
  */
 SC_FUNC int alphanum(char c)
 {
-  return (alpha(c) || isdigit(c));
+  return (CHRTYPE(c) & (CHR_ALPHA | CHR_DIGIT))!=0;
 }
 
 /*  ishex

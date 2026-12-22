@@ -1770,7 +1770,7 @@ static int seq_word(char *line,int add)
   do {
     hash=hash*31+(unsigned char)(line[length] | 0x20);  /* ignore case */
     length++;
-  } while (strchr(" \t\n;!",line[length])==NULL);      /* this includes the '\0' */
+  } while (line[length]>' ' && line[length]!=';' && line[length]!='!');
   hash%=OPT_HASHSIZE;
 
   for (index=wordhash[hash]; index!=0; index=words[index].nextword)
