@@ -860,6 +860,7 @@ cleanup:
   delete_pathtable();
   delete_sourcefiletable();
   delete_srctexttable();
+  delete_srcskiptable();
   delete_dbgstringtable();
   #if !defined NO_DEFINE
     delete_substtable();

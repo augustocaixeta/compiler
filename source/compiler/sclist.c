@@ -470,6 +470,48 @@ SC_FUNC void delete_srctexttable(void)
 }
 
 
+/* ----- skipped lines ------------------------------------------- */
+#define SRCSKIP_HASHSIZE  4096
+#define SRCSKIP_HASH(src,pos)   ((((size_t)(src)>>4)+(size_t)(pos))%SRCSKIP_HASHSIZE)
+static srcskip *srcskips[SRCSKIP_HASHSIZE];
+
+SC_FUNC srcskip *insert_srcskip(const srcskip *skip)
+{
+  srcskip **root=&srcskips[SRCSKIP_HASH(skip->src,skip->from)];
+  srcskip *cur;
+
+  if ((cur=(srcskip *)malloc(sizeof(srcskip)))==NULL)
+    error(103);                 /* insufficient memory */
+  *cur=*skip;
+  cur->next=*root;
+  *root=cur;
+  return cur;
+}
+
+SC_FUNC srcskip *find_srcskip(const srcfile *file,int iflevel)
+{
+  srcskip *cur=srcskips[SRCSKIP_HASH(file->src,file->pos)];
+
+  while (cur!=NULL && (cur->src!=file->src || cur->from!=file->pos
+                       || cur->iflevel!=iflevel || cur->ctrlchar!=sc_ctrlchar))
+    cur=cur->next;
+  return cur;
+}
+
+SC_FUNC void delete_srcskiptable(void)
+{
+  int i;
+
+  for (i=0; i<SRCSKIP_HASHSIZE; i++) {
+    while (srcskips[i]!=NULL) {
+      srcskip *cur=srcskips[i];
+      srcskips[i]=cur->next;
+      free(cur);
+    } /* while */
+  } /* for */
+}
+
+
 /* ----- documentation tags -------------------------------------- */
 #if !defined SC_LIGHT
 static stringlist docstrings = {NULL, NULL, 0, 0};

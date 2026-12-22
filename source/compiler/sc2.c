@@ -77,6 +77,7 @@ static short imlstring; /* currently in multiline string? */
 static char ifstack[sCOMP_STACK]; /* "#if" stack */
 static short iflevel;   /* nesting level if #if/#else/#endif */
 static short skiplevel; /* level at which we started skipping (including nested #if .. #endif) */
+static srcskip skipped; /* "src" is NULL if the lines cannot be skipped at once later */
 static unsigned char term_expr[] = "";
 static int listline=-1; /* "current line" for the list file */
 static short iskipwspace=FALSE; /* skipped whitespace(s) before the last read token? */
@@ -1677,6 +1678,7 @@ static int command(void)
       ret=CMD_NONE; /* process as normal line */
     }
     litidx=0;       /* this directive was added to the literal queue - reset it */
+    skipped.src=NULL;   /* the queue must be reset every time */
   } /* switch */
   return ret;
 }
@@ -2006,6 +2008,42 @@ static void substallpatterns(unsigned char *line,int buffersize)
 
 #endif
 
+/* Lines that an #if leaves out are read once, to find the directive that ends
+ * them and the messages that they cause. The parameters are the state before the
+ * last directive.
+ */
+static void skiplines(int level,int pos,int line)
+{
+  static int firstline,filenum,messages;
+  srcskip *known;
+
+  if (skipped.src!=NULL && level==skipped.iflevel && iflevel<=level) {
+    if (filenum==fcurrent && messages==errorcalls && pos>skipped.from) {
+      skipped.to=pos;
+      skipped.numlines=line-firstline;
+      insert_srcskip(&skipped);
+    } /* if */
+    skipped.src=NULL;
+  } /* if */
+
+  if (skipped.src!=NULL || !SKIPPING || icomment!=0 || imlstring!=0
+      || sc_listing || sc_makereport || pc_isrecording)
+    return;
+  known=find_srcskip(inpf,iflevel);
+  if (known!=NULL) {
+    srcseek(inpf,known->to);
+    fline+=known->numlines;
+  } else {
+    skipped.src=inpf->src;
+    skipped.from=inpf->pos;
+    skipped.iflevel=iflevel;
+    skipped.ctrlchar=sc_ctrlchar;
+    firstline=fline;
+    filenum=fcurrent;
+    messages=errorcalls;
+  } /* if */
+}
+
 /*  preprocess
  *
  *  Reads a line by readline() into "pline" and performs basic preprocessing:
@@ -2020,11 +2058,14 @@ static void substallpatterns(unsigned char *line,int buffersize)
  */
 SC_FUNC void preprocess(void)
 {
-  int iscommand;
+  int iscommand,level,pos,line;
 
   if (!freading)
     return;
   do {
+    level=iflevel;
+    line=fline;
+    pos= (inpf!=NULL && icomment==0 && imlstring==0) ? inpf->pos : -1;
     readline(pline);
     /* ??? no need for this when reading back from list file (in the second pass) */
     if (stripcomment(pline)==0) {
@@ -2036,6 +2077,8 @@ SC_FUNC void preprocess(void)
     }
     if (iscommand!=CMD_NONE)
       errorset(sRESET,0); /* reset error flag ("panic mode") on empty line or directive */
+    if (iscommand==CMD_IF)
+      skiplines(level,pos,line);
     #if !defined NO_DEFINE
       if (iscommand==CMD_NONE) {
         assert(lptr!=term_expr);
@@ -2057,6 +2100,7 @@ SC_FUNC void preprocess(void)
         pc_writeasm(outf,(char*)pline);
     } /* if */
   } while (iscommand!=CMD_NONE && iscommand!=CMD_TERM && freading); /* enddo */
+  skipped.src=NULL;
 }
 
 static const unsigned char *unpackedstring(const unsigned char *lptr,int *flags)

@@ -901,6 +901,16 @@ typedef struct s_srcfile {
   int eof;              /* like feof(), only set by reading past the end */
 } srcfile;
 
+/* lines that an "#if" leaves out, up to the directive that ends them */
+typedef struct s_srcskip {
+  struct s_srcskip *next;
+  const srctext *src;
+  int from,to;
+  int numlines;
+  int iflevel;
+  int ctrlchar;
+} srcskip;
+
 /* function prototypes in SCLIST.C */
 SC_FUNC char* duplicatestring(const char* sourcestring);
 SC_FUNC stringpair *insert_alias(char *name,char *alias);
@@ -921,6 +931,9 @@ SC_FUNC void srcclose(srcfile *file);
 SC_FUNC void srcseek(srcfile *file,int pos);
 SC_FUNC char *srcgets(srcfile *file,unsigned char *target,int maxchars);
 SC_FUNC void delete_srctexttable(void);
+SC_FUNC srcskip *insert_srcskip(const srcskip *skip);
+SC_FUNC srcskip *find_srcskip(const srcfile *file,int iflevel);
+SC_FUNC void delete_srcskiptable(void);
 SC_FUNC stringlist *insert_docstring(char *string);
 SC_FUNC char *get_docstring(int index);
 SC_FUNC void delete_docstring(int index);
@@ -1009,6 +1022,7 @@ SC_VDECL cell code_idx;       /* number of bytes with generated code */
 SC_VDECL int ntv_funcid;      /* incremental number of native function */
 SC_VDECL int errnum;          /* number of errors */
 SC_VDECL int warnnum;         /* number of warnings */
+SC_VDECL int errorcalls;
 SC_VDECL int sc_debug;        /* debug/optimization options (bit field) */
 SC_VDECL int sc_packstr;      /* strings are packed by default? */
 SC_VDECL int sc_asmfile;      /* create .ASM file? */

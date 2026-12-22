@@ -61,6 +61,7 @@ SC_VDEFINE cell code_idx=0;                 /* number of bytes with generated co
 SC_VDEFINE int ntv_funcid= 0;               /* incremental number of native function */
 SC_VDEFINE int errnum=0;                    /* number of errors */
 SC_VDEFINE int warnnum=0;                   /* number of warnings */
+SC_VDEFINE int errorcalls=0;
 SC_VDEFINE int sc_debug=sCHKBOUNDS;         /* by default: bounds checking+assertions */
 SC_VDEFINE int sc_packstr= FALSE;           /* strings are packed by default? */
 SC_VDEFINE int sc_asmfile= FALSE;           /* create .ASM file? */
