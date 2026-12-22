@@ -430,27 +430,27 @@ SC_FUNC void srcseek(srcfile *file,int pos)
 SC_FUNC char *srcgets(srcfile *file,unsigned char *target,int maxchars)
 {
   const unsigned char *text=file->src->text+file->pos;
-  const unsigned char *ptr;
-  int count=file->src->length-file->pos;
+  const unsigned char *end=file->src->text+file->src->length;
+  unsigned char *ptr=target;
 
-  if (count==0) {
+  if (text==end) {
     file->eof=TRUE;
     return NULL;
   } /* if */
-  if (count>=maxchars)
-    count=maxchars-1;
-  else if (memchr(text,'\n',count)==NULL)
-    file->eof=TRUE;             /* no line end before the end of the text */
-  if ((ptr=(const unsigned char *)memchr(text,'\n',count))!=NULL)
-    count=(int)(ptr-text)+1;
-  memcpy(target,text,count);
-  target[count]='\0';
-  file->pos+=count;
-  /* see read_srctext() for a zero byte in the line */
-  if ((ptr=(const unsigned char *)memchr(text,'\0',count))!=NULL) {
-    file->pos-=count-((int)(ptr-text)+1);
-    file->eof=FALSE;
-  } /* if */
+  while (--maxchars>0) {
+    if ((*ptr=*text)=='\0') {
+      if (text==end)
+        file->eof=TRUE;
+      else
+        text++;
+      break;
+    } /* if */
+    text++;
+    if (*ptr++=='\n')
+      break;
+  } /* while */
+  *ptr='\0';
+  file->pos=(int)(text-file->src->text);
   return (char *)target;
 }
 

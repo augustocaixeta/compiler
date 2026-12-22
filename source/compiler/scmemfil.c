@@ -118,27 +118,24 @@ unsigned int mfread(MEMFILE *mf,unsigned char *buffer,unsigned int size)
 
 char *mfgets(MEMFILE *mf,char *string,unsigned int size)
 {
-  const char *start,*end;
-  unsigned int length;
+  const char *source,*end;
+  char *ptr=string;
 
   assert(mf!=NULL);
   assert(size>1);
 
   if (mf->offs>=mf->usedoffs)
     return NULL;
-  start=mf->base+mf->offs;
-  length=mf->usedoffs-mf->offs;
-  if (length>size-1)
-    length=size-1;
+  source=mf->base+mf->offs;
+  end=mf->base+mf->usedoffs;
+  if ((unsigned long)(end-source)>size-1)
+    end=source+size-1;
 
-  /* stop behind the first '\n' */
-  end=(const char *)memchr(start,'\n',length);
-  if (end!=NULL)
-    length=(unsigned int)(end-start)+1;
-
-  memcpy(string,start,length);
-  string[length]='\0';
-  mf->offs+=length;
+  do {
+    *ptr=*source++;
+  } while (*ptr++!='\n' && source<end);
+  *ptr='\0';
+  mf->offs+=(long)(ptr-string);
   return string;
 }
 

@@ -605,10 +605,24 @@ static int opcode_place(const char *instr,int len)
   return place;
 }
 
+static void set_stub(char *header,long table,int index,ucell address,const char *name,long *nameofs)
+{
+  AMX_FUNCSTUBNT func;
+
+  func.address=address;
+  func.nameofs=*nameofs;
+  #if BYTE_ORDER==BIG_ENDIAN
+    align32(&func.address);
+    align32(&func.nameofs);
+  #endif
+  memcpy(header+table+index*sizeof func,&func,sizeof func);
+  strcpy(header+*nameofs,name);
+  *nameofs+=strlen(name)+1;
+}
+
 SC_FUNC int assemble(FILE *fout,FILE *fin)
 {
   AMX_HEADER hdr;
-  AMX_FUNCSTUBNT func;
   int numpublics,numnatives,numlibraries,numpubvars,numtags,padding;
   long nametablesize,nameofs;
   #if PAWN_CELL_SIZE > 32
@@ -622,7 +636,7 @@ SC_FUNC int assemble(FILE *fout,FILE *fin)
   symbol *sym, **nativelist;
   constvalue *constptr;
   cell mainaddr;
-  char nullchar;
+  char *header;
 
   /* if compression failed, restart the assembly with compaction switched off */
   if (setjmp(compact_err)!=0) {
@@ -733,12 +747,10 @@ SC_FUNC int assemble(FILE *fout,FILE *fin)
   hdr.stp=hdr.hea + pc_stksize*sizeof(cell);
   hdr.cip=mainaddr;
   hdr.size=hdr.hea; /* preset, this is incorrect in case of compressed output */
-  pc_writebin(fout,&hdr,sizeof hdr);
 
-  /* dump zeros up to the rest of the header, so that we can easily "seek" */
-  nullchar='\0';
-  for (nameofs=sizeof hdr; nameofs<hdr.cod; nameofs++)
-    pc_writebin(fout,&nullchar,1);
+  if ((header=(char *)calloc(hdr.cod,1))==NULL)
+    error(103);                 /* insufficient memory */
+  memcpy(header,&hdr,sizeof hdr);
   nameofs=hdr.nametable+sizeof(int16_t);
 
   /* write the public functions table */
@@ -748,18 +760,7 @@ SC_FUNC int assemble(FILE *fout,FILE *fin)
         && (sym->usage & uPUBLIC)!=0 && (sym->usage & uDEFINE)!=0)
     {
       assert(sym->vclass==sGLOBAL);
-      func.address=sym->addr;
-      func.nameofs=nameofs;
-      #if BYTE_ORDER==BIG_ENDIAN
-        align32(&func.address);
-        align32(&func.nameofs);
-      #endif
-      pc_resetbin(fout,hdr.publics+count*sizeof(AMX_FUNCSTUBNT));
-      pc_writebin(fout,&func,sizeof func);
-      pc_resetbin(fout,nameofs);
-      pc_writebin(fout,sym->name,strlen(sym->name)+1);
-      nameofs+=strlen(sym->name)+1;
-      count++;
+      set_stub(header,hdr.publics,count++,sym->addr,sym->name,&nameofs);
     } /* if */
   } /* for */
 
@@ -797,18 +798,7 @@ SC_FUNC int assemble(FILE *fout,FILE *fin)
         strcpy(alias,sym->name);
       } /* if */
       assert(sym->vclass==sGLOBAL);
-      func.address=0;
-      func.nameofs=nameofs;
-      #if BYTE_ORDER==BIG_ENDIAN
-        align32(&func.address);
-        align32(&func.nameofs);
-      #endif
-      pc_resetbin(fout,hdr.natives+count*sizeof(AMX_FUNCSTUBNT));
-      pc_writebin(fout,&func,sizeof func);
-      pc_resetbin(fout,nameofs);
-      pc_writebin(fout,alias,strlen(alias)+1);
-      nameofs+=strlen(alias)+1;
-      count++;
+      set_stub(header,hdr.natives,count++,0,alias,&nameofs);
     } /* for */
     free(nativelist);
   } /* if */
@@ -819,18 +809,7 @@ SC_FUNC int assemble(FILE *fout,FILE *fin)
     for (constptr=libname_tab.first; constptr!=NULL; constptr=constptr->next) {
       if (constptr->value>0) {
         assert(!strempty(constptr->name));
-        func.address=0;
-        func.nameofs=nameofs;
-        #if BYTE_ORDER==BIG_ENDIAN
-          align32(&func.address);
-          align32(&func.nameofs);
-        #endif
-        pc_resetbin(fout,hdr.libraries+count*sizeof(AMX_FUNCSTUBNT));
-        pc_writebin(fout,&func,sizeof func);
-        pc_resetbin(fout,nameofs);
-        pc_writebin(fout,constptr->name,strlen(constptr->name)+1);
-        nameofs+=strlen(constptr->name)+1;
-        count++;
+        set_stub(header,hdr.libraries,count++,0,constptr->name,&nameofs);
       } /* if */
     } /* for */
   } /* if */
@@ -843,18 +822,7 @@ SC_FUNC int assemble(FILE *fout,FILE *fin)
         continue;
       assert((sym->usage & uDEFINE)!=0);
       assert(sym->vclass==sGLOBAL);
-      func.address=sym->addr;
-      func.nameofs=nameofs;
-      #if BYTE_ORDER==BIG_ENDIAN
-        align32(&func.address);
-        align32(&func.nameofs);
-      #endif
-      pc_resetbin(fout,hdr.pubvars+count*sizeof(AMX_FUNCSTUBNT));
-      pc_writebin(fout,&func,sizeof func);
-      pc_resetbin(fout,nameofs);
-      pc_writebin(fout,sym->name,strlen(sym->name)+1);
-      nameofs+=strlen(sym->name)+1;
-      count++;
+      set_stub(header,hdr.pubvars,count++,sym->addr,sym->name,&nameofs);
     } /* if */
   } /* for */
 
@@ -863,30 +831,19 @@ SC_FUNC int assemble(FILE *fout,FILE *fin)
   for (constptr=tagname_tab.first; constptr!=NULL; constptr=constptr->next) {
     if ((constptr->value & PUBLICTAG)!=0) {
       assert(!strempty(constptr->name));
-      func.address=constptr->value & TAGMASK;
-      func.nameofs=nameofs;
-      #if BYTE_ORDER==BIG_ENDIAN
-        align32(&func.address);
-        align32(&func.nameofs);
-      #endif
-      pc_resetbin(fout,hdr.tags+count*sizeof(AMX_FUNCSTUBNT));
-      pc_writebin(fout,&func,sizeof func);
-      pc_resetbin(fout,nameofs);
-      pc_writebin(fout,constptr->name,strlen(constptr->name)+1);
-      nameofs+=strlen(constptr->name)+1;
-      count++;
+      set_stub(header,hdr.tags,count++,constptr->value & TAGMASK,constptr->name,&nameofs);
     } /* if */
   } /* for */
 
   /* write the "maximum name length" field in the name table */
   assert(nameofs==hdr.nametable+nametablesize);
-  pc_resetbin(fout,hdr.nametable);
   count=longest_name;
   #if BYTE_ORDER==BIG_ENDIAN
     align16(&count);
   #endif
-  pc_writebin(fout,&count,sizeof count);
-  pc_resetbin(fout,hdr.cod);
+  memcpy(header+hdr.nametable,&count,sizeof count);
+  writeerror |= !pc_writebin(fout,header,hdr.cod);
+  free(header);
 
   /* the addresses of the labels are only known after the peephole optimization,
    * so they are filled in when all code is read
