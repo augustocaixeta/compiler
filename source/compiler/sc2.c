@@ -1911,6 +1911,7 @@ static int substpattern(unsigned char *line,size_t buffersize,char *pattern,char
     /* check length of the string after substitution */
     if (strlen((char*)line) + len - (int)(s-line) > buffersize) {
       error(75);      /* line too long */
+      match=FALSE;    /* skip the prefix, the same substitution would fail forever */
     } else {
       /* substitute pattern */
       instring=0;
