@@ -52,6 +52,7 @@ static int hier6(value *lval);
 static int hier5(value *lval);
 static int hier4(value *lval);
 static int hier3(value *lval);
+static int operand(value *lval);
 static int hier2(value *lval);
 static int hier1(value *lval1);
 static int primary(value *lval);
@@ -68,6 +69,8 @@ static int bitwise_opercount;   /* count of bitwise operators in an expression *
 static int decl_heap=0;
 static int lval_stgidx=0;
 static cell lval_cidx=0;
+#define NOT_READ (-1)
+static int left_lvalue=NOT_READ;/* of a left operand that was read ahead */
 
 /* Function addresses of binary operators for signed operations */
 static void (*op1[17])(void) = {
@@ -1244,8 +1247,34 @@ static int list10[] = {tlEQ,tlNE,0};
 static int list11[] = {tlAND,0};
 static int list12[] = {tlOR,0};
 
+static int isbinaryop(int tok)
+{
+  switch (tok) {
+  case '*': case '/': case '%':
+  case '+': case '-':
+  case tSHL: case tSHR: case tSHRU:
+  case '&': case '^': case '|':
+  case tlLE: case tlGE: case '<': case '>':
+  case tlEQ: case tlNE:
+  case tlAND: case tlOR:
+    return TRUE;
+  } /* switch */
+  return FALSE;
+}
+
+/* only the few operands with an operator behind them go through all levels */
 static int hier12(value *lval)
 {
+  int lvalue,tok;
+  cell val;
+  char *st;
+
+  lvalue=plnge1(hier2,lval);
+  tok=lex(&val,&st);
+  lexpush();
+  if (!isbinaryop(tok))
+    return lvalue;
+  left_lvalue=lvalue;
   return skim(list12,jmp_ne0,1,0,hier11,lval);
 }
 
@@ -1292,7 +1321,17 @@ static int hier4(value *lval)
 
 static int hier3(value *lval)
 { /* *, /, % */
-  return plnge(list3,0,hier2,lval,NULL,FALSE);
+  return plnge(list3,0,operand,lval,NULL,FALSE);
+}
+
+static int operand(value *lval)
+{
+  int lvalue=left_lvalue;
+
+  if (lvalue==NOT_READ)
+    return hier2(lval);
+  left_lvalue=NOT_READ;
+  return lvalue;
 }
 
 static int hier2(value *lval)
