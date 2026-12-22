@@ -251,9 +251,14 @@ static uint64_t *align64(uint64_t *v)
   #define aligncell(v)  (v)
 #endif
 
+static int iswhitespace(char c)
+{
+  return c==' ' || (c>='\t' && c<='\r');
+}
+
 static char *skipwhitespace(char *str)
 {
-  while (isspace(*str))
+  while (iswhitespace(*str))
     str++;
   return str;
 }
@@ -600,7 +605,8 @@ static int opcode_place(const char *instr,int len)
     place=37*place+(instr[i] | 0x20);
   place%=arraysize(ophash);
   while ((i=ophash[place])!=0
-         && (strnicmp(opcodelist[i].name,instr,len)!=0 || opcodelist[i].name[len]!='\0'))
+         && ((strncmp(opcodelist[i].name,instr,len)!=0 && strnicmp(opcodelist[i].name,instr,len)!=0)
+             || opcodelist[i].name[len]!='\0'))
     place=(place+1)%arraysize(ophash);
   return place;
 }
@@ -870,7 +876,7 @@ SC_FUNC int assemble(FILE *fout,FILE *fin)
     /* get to the end of the instruction (make use of the '\n' that fgets()
      * added at the end of the line; this way we will *always* drop on a
      * whitespace character) */
-    for (params=instr; *params!='\0' && !isspace(*params); params++)
+    for (params=instr; *params!='\0' && !iswhitespace(*params); params++)
       /* nothing */;
     assert(params>instr);
     i=ophash[opcode_place(instr,(int)(params-instr))];
