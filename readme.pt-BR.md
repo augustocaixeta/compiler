@@ -1,6 +1,6 @@
 # Compilador Pawn, versão mais rápida
 
-🇺🇸 [English](readme.md) | 🇧🇷 **Português**
+<img src=".github/flags/us.svg" height="14" alt="US"> [English](readme.md) | <img src=".github/flags/br.svg" height="14" alt="BR"> **Português**
 
 > [!IMPORTANT]
 > Esta é uma **versão modificada** do compilador Pawn do open.mp, não a oficial.
