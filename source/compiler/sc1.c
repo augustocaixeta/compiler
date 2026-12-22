@@ -223,6 +223,9 @@ static int wq[wqTABSZ];         /* "while queue", internal stack for nested loop
 static int *wqptr;              /* pointer to next entry */
 static time_t now;              /* current timestamp, for built-in constants "__time" and "__timestamp" */
 static char reportname[_MAX_PATH];/* report file name */
+
+#define TAGHASHSIZE   256
+static constvalue *recent_tags[TAGHASHSIZE];
 #if !defined SC_LIGHT
   static char sc_rootpath[_MAX_PATH];
   static char *sc_documentation=NULL;/* main documentation */
@@ -853,6 +856,7 @@ cleanup:
   pc_recstr=NULL;
   hashtable_term(&symbol_cache_ht);
   delete_consttable(&tagname_tab);
+  memset(recent_tags,0,sizeof recent_tags);
   delete_consttable(&libname_tab);
   delete_consttable(&sc_automaton_tab);
   delete_consttable(&sc_state_tab);
@@ -906,13 +910,22 @@ int pc_addconstant(char *name,cell value,int tag)
   return 1;
 }
 
+static constvalue **recent_tag(const char *name)
+{
+  unsigned int hash=0;
+
+  while (*name!='\0')
+    hash=hash*31+(unsigned char)*name++;
+  return &recent_tags[hash%TAGHASHSIZE];
+}
+
 #if defined __cplusplus
   extern "C"
 #endif
 int pc_addtag(char *name)
 {
   cell val;
-  constvalue *ptr;
+  constvalue *ptr,**recent;
   int last,tag;
 
   if (name==NULL) {
@@ -924,12 +937,18 @@ int pc_addtag(char *name)
   } /* if */
 
   assert(strchr(name,':')==NULL); /* colon should already have been stripped */
+  recent=recent_tag(name);
+  if (*recent!=NULL && strcmp(name,(*recent)->name)==0)
+    return (int)((*recent)->value & TAGMASK);
+
   last=0;
   ptr=tagname_tab.first;
   while (ptr!=NULL) {
     tag=(int)(ptr->value & TAGMASK);
-    if (strcmp(name,ptr->name)==0)
+    if (strcmp(name,ptr->name)==0) {
+      *recent=ptr;
       return tag;       /* tagname is known, return its sequence number */
+    } /* if */
     tag &= (int)~FIXEDTAG;
     if (tag>last)
       last=tag;
@@ -940,7 +959,7 @@ int pc_addtag(char *name)
   tag=last+1;           /* guaranteed not to exist already */
   if (isupper(*name))
     tag |= (int)FIXEDTAG;
-  append_constval(&tagname_tab,name,(cell)tag,0);
+  *recent=append_constval(&tagname_tab,name,(cell)tag,0);
   return tag;
 }
 
