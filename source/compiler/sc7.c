@@ -53,16 +53,26 @@
 #include <stdlib.h>     /* for atoi() */
 #include <string.h>
 #include <ctype.h>
+#if defined LINUX || defined __FreeBSD__ || defined __OpenBSD__ || defined __APPLE__
+  #include <sclinux.h>
+#elif defined _MSC_VER && defined _WIN32
+  #define strnicmp _strnicmp
+#endif
 #if defined FORTIFY
   #include <alloc/fortify.h>
 #endif
 #include "sc.h"
 
 #define seqsize(o,p)    (opcodes(o)+opargs(p))
+#define MAX_OPT_LINES   10      /* max. lines in the "find" part of a sequence */
 typedef struct {
   char *find;
   char *replace;
   int savesize;         /* number of bytes saved (in bytecode) */
+  /* set by seq_init() */
+  int numlines;
+  int firstwords[MAX_OPT_LINES];
+  int nextseq;          /* with the same first word, -1 at the end */
 } SEQUENCE;
 
 static SEQUENCE sequences[] = {
@@ -1735,6 +1745,75 @@ static char *replacesequence(char *pattern,char symbols[MAX_OPT_VARS][MAX_ALIAS+
   return buffer;
 }
 
+/* the instructions and markers in the sequences, item 0 stands for any other */
+#define MAX_OPT_WORDS   80
+#define OPT_HASHSIZE    256
+static struct {
+  char *name;
+  int length;
+  int firstseq;         /* -1 if no sequence starts with it */
+  int nextword;         /* with the same hash, 0 at the end */
+} words[MAX_OPT_WORDS];
+static int numwords=0;
+static int wordhash[OPT_HASHSIZE];
+static int first_macro_seq;
+
+static int seq_word(char *line,int add)
+{
+  unsigned int hash=0;
+  int length=0,index;
+
+  while (*line=='\t' || *line==' ')
+    line++;
+  if (*line=='\0')
+    return 0;
+  do {
+    hash=hash*31+(unsigned char)(line[length] | 0x20);  /* ignore case */
+    length++;
+  } while (strchr(" \t\n;!",line[length])==NULL);      /* this includes the '\0' */
+  hash%=OPT_HASHSIZE;
+
+  for (index=wordhash[hash]; index!=0; index=words[index].nextword)
+    if (words[index].length==length && strnicmp(words[index].name,line,length)==0)
+      return index;
+  if (!add)
+    return 0;
+
+  index=++numwords;
+  assert(index<MAX_OPT_WORDS);
+  words[index].name=line;
+  words[index].length=length;
+  words[index].firstseq=-1;
+  words[index].nextword=wordhash[hash];
+  wordhash[hash]=index;
+  return index;
+}
+
+static void seq_init(void)
+{
+  int seq,count;
+  char *ptr;
+
+  words[0].firstseq=-1;
+  for (seq=0; sequences[seq].find!=NULL; seq++) {
+    if (*sequences[seq].find=='\0')
+      first_macro_seq=seq;
+    count=0;
+    for (ptr=sequences[seq].find; *ptr!='\0'; ptr=strchr(ptr,'!')+1) {
+      assert(count<MAX_OPT_LINES);
+      sequences[seq].firstwords[count++]=seq_word(ptr,TRUE);
+    } /* for */
+    sequences[seq].numlines=count;
+  } /* for */
+  /* the order in the table is the order to try them in */
+  while (--seq>=0) {
+    if (sequences[seq].numlines>0) {
+      sequences[seq].nextseq=words[sequences[seq].firstwords[0]].firstseq;
+      words[sequences[seq].firstwords[0]].firstseq=seq;
+    } /* if */
+  } /* while */
+}
+
 static void strreplace(char *dest,char *replace,int sub_length,int repl_length,int dest_length)
 {
   int offset=sub_length-repl_length;
@@ -1761,26 +1840,39 @@ static void stgopt(char *start,char *end,int (*outputfunc)(char *str))
   char symbols[MAX_OPT_VARS][MAX_ALIAS+1];
   int seq,match_length,repl_length;
   int matches;
+  int firstwords[MAX_OPT_LINES];
+  int numlines,i;
+  char *unread;
   char *debut=start;  /* save original start of the buffer */
 
   /* do not match anything if debug-level is maximum */
   if (pc_optimize>sOPTIMIZE_NONE && sc_status==statWRITE && emit_stgbuf_idx==-1) {
+    if (numwords==0)
+      seq_init();
     do {
       matches=0;
-      start=debut;
+      start=unread=debut;
+      numlines=0;
       while (start<end) {
-        seq=0;
-        while (sequences[seq].find!=NULL) {
-          assert(seq>=0);
-          if (*sequences[seq].find=='\0') {
-            if (pc_optimize==sOPTIMIZE_NOMACRO) {
-              break;    /* don't look further */
-            } else {
-              seq++;    /* continue with next string */
-              continue;
+        if (numlines==0) {
+          firstwords[numlines++]=seq_word(start,FALSE);
+          unread=start+strlen(start)+1;
+        } /* if */
+        seq=words[firstwords[0]].firstseq;
+        while (seq>=0 && (seq<first_macro_seq || pc_optimize!=sOPTIMIZE_NOMACRO)) {
+          for (i=1; i<sequences[seq].numlines; i++) {
+            if (i==numlines) {
+              if (unread>=end)
+                break;
+              firstwords[numlines++]=seq_word(unread,FALSE);
+              unread+=strlen(unread)+1;
             } /* if */
-          } /* if */
-          if (matchsequence(start,end,sequences[seq].find,symbols,&match_length)) {
+            if (firstwords[i]!=sequences[seq].firstwords[i])
+              break;
+          } /* for */
+          if (i==sequences[seq].numlines
+              && matchsequence(start,end,sequences[seq].find,symbols,&match_length))
+          {
             char *replace=replacesequence(sequences[seq].replace,symbols,&repl_length);
             /* If the replacement is bigger than the original section, we may need
              * to "grow" the staging buffer. This is quite complex, due to the
@@ -1796,19 +1888,24 @@ static void stgopt(char *start,char *end,int (*outputfunc)(char *str))
               end-=match_length-repl_length;
               free(replace);
               code_idx-=sequences[seq].savesize;
-              seq=0;                      /* restart search for matches */
               matches++;
+              /* restart search for matches */
+              firstwords[0]=seq_word(start,FALSE);
+              numlines=1;
+              unread=start+strlen(start)+1;
+              seq=words[firstwords[0]].firstseq;
             } else {
               /* actually, we should never get here (match_length<repl_length) */
               assert(0);
-              seq++;
+              seq=sequences[seq].nextseq;
             } /* if */
           } else {
-            seq++;
+            seq=sequences[seq].nextseq;
           } /* if */
         } /* while */
-        assert(sequences[seq].find==NULL || (*sequences[seq].find=='\0' && pc_optimize==sOPTIMIZE_NOMACRO));
         start += strlen(start) + 1;       /* to next string */
+        numlines--;
+        memmove(firstwords,firstwords+1,numlines*sizeof(int));
       } /* while (start<end) */
     } while (matches>0);
   } /* if (pc_optimize>sOPTIMIZE_NONE && sc_status==statWRITE) */
