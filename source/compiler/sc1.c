@@ -5023,43 +5023,89 @@ static void make_report(symbol *root,FILE *log,char *sourcefile)
  */
 static void reduce_referrers(symbol *root)
 {
-  int i,restart;
-  symbol *sym,*ref;
+  struct {
+    int referrers;
+    int firstuse;       /* index in "uses", -1 if there is none */
+  } *funcs;
+  struct {
+    symbol *referred;
+    int referidx;
+    int nextuse;
+  } *uses;
+  symbol **unused;
+  symbol *sym;
+  int numfuncs,numuses,numunused;
+  int i;
 
-  do {
-    restart=0;
-    for (sym=root->next; sym!=NULL; sym=sym->next) {
-      if (sym->parent!=NULL)
-        continue;                 /* hierarchical data type */
-      if (sym->ident==iFUNCTN
-          && (sym->usage & uNATIVE)==0
-          && (sym->usage & uPUBLIC)==0 && strcmp(sym->name,uMAINFUNC)!=0 && strcmp(sym->name,uENTRYFUNC)!=0
-          && !has_referrers(sym))
-      {
-        sym->usage&=~(uREAD | uWRITTEN);  /* erase usage bits if there is no referrer */
-        /* find all symbols that are referred by this symbol */
-        for (ref=root->next; ref!=NULL; ref=ref->next) {
-          if (ref->parent!=NULL)
-            continue;             /* hierarchical data type */
-          assert(ref->refer!=NULL);
-          for (i=0; i<ref->numrefers && ref->refer[i]!=sym; i++)
-            /* nothing */;
-          if (i<ref->numrefers) {
-            assert(ref->refer[i]==sym);
-            ref->refer[i]=NULL;
-            restart++;
-          } /* if */
-        } /* for */
-      } else if ((sym->ident==iVARIABLE || sym->ident==iARRAY)
-                 && (sym->usage & uPUBLIC)==0
-                 && sym->parent==NULL
-                 && !has_referrers(sym))
-      {
-        sym->usage&=~(uREAD | uWRITTEN);  /* erase usage bits if there is no referrer */
+  /* functions do not use the "compound" field, so it holds their numbers */
+  numfuncs=numuses=0;
+  for (sym=root->next; sym!=NULL; sym=sym->next) {
+    if (sym->ident==iFUNCTN)
+      sym->compound=numfuncs++;
+    if (sym->parent==NULL)
+      for (i=0; i<sym->numrefers; i++)
+        if (sym->refer[i]!=NULL)
+          numuses++;
+  } /* for */
+  funcs=malloc((numfuncs+1)*sizeof *funcs);
+  uses=malloc((numuses+1)*sizeof *uses);
+  unused=(symbol **)malloc((numfuncs+1)*sizeof(symbol *));
+  if (funcs==NULL || uses==NULL || unused==NULL)
+    error(103);                 /* insufficient memory */
+  for (i=0; i<numfuncs; i++) {
+    funcs[i].referrers=0;
+    funcs[i].firstuse=-1;
+  } /* for */
+
+  numuses=numunused=0;
+  for (sym=root->next; sym!=NULL; sym=sym->next) {
+    int count=0;
+    if (sym->parent!=NULL)
+      continue;                 /* hierarchical data type */
+    for (i=0; i<sym->numrefers; i++) {
+      if (sym->refer[i]!=NULL) {
+        assert(sym->refer[i]->ident==iFUNCTN);
+        uses[numuses].referred=sym;
+        uses[numuses].referidx=i;
+        uses[numuses].nextuse=funcs[sym->refer[i]->compound].firstuse;
+        funcs[sym->refer[i]->compound].firstuse=numuses++;
+        count++;
       } /* if */
     } /* for */
-    /* after removing a symbol, check whether more can be removed */
-  } while (restart>0);
+    if (sym->ident==iFUNCTN) {
+      funcs[sym->compound].referrers=count;
+      if (!has_referrers(sym))
+        unused[numunused++]=sym;
+    } /* if */
+  } /* for */
+
+  while (numunused>0) {
+    symbol *func=unused[--numunused];
+    if ((func->usage & (uNATIVE | uPUBLIC))!=0 || strcmp(func->name,uMAINFUNC)==0 || strcmp(func->name,uENTRYFUNC)==0)
+      continue;
+    func->usage&=~(uREAD | uWRITTEN);   /* erase usage bits if there is no referrer */
+    for (i=funcs[func->compound].firstuse; i>=0; i=uses[i].nextuse) {
+      sym=uses[i].referred;
+      assert(sym->refer[uses[i].referidx]==func);
+      sym->refer[uses[i].referidx]=NULL;
+      if (sym->ident==iFUNCTN && --funcs[sym->compound].referrers==0 && (sym->usage & uGLOBALREF)==0)
+        unused[numunused++]=sym;
+    } /* for */
+  } /* while */
+
+  for (sym=root->next; sym!=NULL; sym=sym->next) {
+    if (sym->ident==iFUNCTN)
+      sym->compound=0;
+    else if ((sym->ident==iVARIABLE || sym->ident==iARRAY)
+             && (sym->usage & uPUBLIC)==0
+             && sym->parent==NULL
+             && !has_referrers(sym))
+      sym->usage&=~(uREAD | uWRITTEN);  /* erase usage bits if there is no referrer */
+  } /* for */
+
+  free(funcs);
+  free(uses);
+  free(unused);
 }
 
 #if !defined SC_LIGHT
