@@ -554,8 +554,10 @@ static int stripcomment(unsigned char *line)
             } /* if */
           } /* if */
         #endif
-        *line=' ';      /* replace comments by spaces */
-        line+=1;
+        *line++=' ';    /* replace comments by spaces */
+        if (icomment==1)
+          while (*line!='*' && *line!='/' && *line!='\0')
+            *line++=' ';
       } /* if */
     } else {
       if (*line=='/' && *(line+1)=='*'){
@@ -563,7 +565,7 @@ static int stripcomment(unsigned char *line)
         icomment=1;     /* start comment */
         #if !defined SC_LIGHT
           /* there must be two "*" behind the slash and then white space */
-          if (*(line+2)=='*' && *(line+3)<=' ') {
+          if (sc_makereport && *(line+2)=='*' && *(line+3)<=' ') {
             /* if we are not in a function, we must attach the previous block
              * to the global documentation
              */
@@ -600,7 +602,7 @@ static int stripcomment(unsigned char *line)
           }
         }
         #if !defined SC_LIGHT
-          if (*(line+2)=='/' && *(line+3)<=' ') {
+          if (sc_makereport && *(line+2)=='/' && *(line+3)<=' ') {
             /* documentation comment */
             char *str=(char*)line+3;
             char *end;
