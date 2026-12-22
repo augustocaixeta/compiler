@@ -1,3 +1,65 @@
+# Pawn Compiler, faster build
+
+🇺🇸 **English** | 🇧🇷 [Português](readme.pt-BR.md)
+
+> [!IMPORTANT]
+> This is a **modified version** of the open.mp Pawn compiler, not the official
+> one. The official compiler lives in [openmultiplayer/compiler][official].
+> Please do not report problems of this version there.
+
+It makes the same `.amx` as the official 3.10.11 in much less time.
+
+| Script                               | Official 3.10.11 | This version |
+| ------------------------------------ | ---------------- | ------------ |
+| Large gamemode, 2.7 MB of code       | 7.5 to 7.7 s     | 0.8 s        |
+| `y_hooks`, `y_timers`, `y_iterate`   | 1.6 s            | 0.56 s       |
+| Small script with `open.mp`          | 0.13 s           | 0.04 s       |
+
+Both ran on the same Windows computer. The bigger the script, the bigger the
+difference.
+
+## Fixes
+
+- The compiler could crash as it finished, and print a wrong stack estimate,
+  when an operator was defined after it had been used ([pawn-lang #259][259]).
+- A macro that grew past the size of a line made it hang forever. It now stops
+  with error 075.
+- Two different names could be taken for the same one and give error 021.
+- A missing quote could make it hang. This one was fixed by [@novusr][novusr] in
+  the official code, but has not been released there yet.
+
+## How it was checked
+
+1427 compiles on Windows gave the same messages and the same `.amx`, byte for
+byte, as the official 3.10.11. On every push the workflow also compares the test
+scripts of the project with the official release, on Windows and on Linux.
+
+## Install
+
+1. Download the package of your system from [Releases][here].
+2. Keep a copy of the `pawncc` and `pawnc` files you use today.
+3. Put the new ones in their place. In an open.mp server that is the `qawno`
+   folder, where `pawncc.exe` and `pawnc.dll` go together.
+
+The options and the includes stay the same. To go back, restore your copy. The
+first line of the output says `3.10.11-claudio`, so you can tell them apart.
+
+## Credits and licence
+
+The compiler is the work of ITB CompuPhase, Zeex, Y-Less, Southclaws, the open.mp
+team and every [contributor][contributors]. The licence is the original one, in
+[license.txt](license.txt).
+
+[official]: https://github.com/openmultiplayer/compiler
+[contributors]: https://github.com/openmultiplayer/compiler/graphs/contributors
+[here]: https://github.com/augustocaixeta/compiler/releases
+[259]: https://github.com/pawn-lang/compiler/issues/259
+[novusr]: https://github.com/novusr
+
+---
+
+The readme of the official project follows.
+
 # Pawn Community Compiler
 
 [![Build Status][build_status_linux]][build_linux]
