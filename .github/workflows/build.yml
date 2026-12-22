@@ -6,6 +6,10 @@ on:
     branches:
       - "master"
 
+env:
+  PACKAGE: pawnc-3.10.11-claudio
+  OFFICIAL: https://github.com/openmultiplayer/compiler/releases/download/v3.10.11
+
 jobs:
   build-windows:
     runs-on: windows-2022
@@ -23,11 +27,24 @@ jobs:
           cmake -DCMAKE_BUILD_TYPE=Release ../source/compiler -A Win32 -G "Visual Studio 17 2022" -DCMAKE_C_FLAGS="/D sNAMEMAX=63"
           cmake --build . --config Release
 
+      - name: Compare with the official release
+        run: |
+          Invoke-WebRequest "$env:OFFICIAL/pawnc-3.10.11-windows.zip" -OutFile official.zip
+          Expand-Archive official.zip official
+          python -W ignore .github/scripts/compare.py official/pawnc-3.10.11-windows/bin/pawncc.exe build/Release/pawncc.exe
+
+      - name: Pack
+        run: |
+          New-Item -ItemType Directory "$env:PACKAGE-windows/bin" | Out-Null
+          Copy-Item build/Release/pawnc.dll, build/Release/pawncc.exe, build/Release/pawndisasm.exe, build/Release/pawnruns.exe "$env:PACKAGE-windows/bin"
+          Copy-Item license.txt, readme.md, readme.pt-BR.md "$env:PACKAGE-windows"
+          Compress-Archive "$env:PACKAGE-windows" "$env:PACKAGE-windows.zip"
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: omp-pawn-compiler-win32
-          path: build/Release/*
+          path: ${{ env.PACKAGE }}-windows.zip
 
   build-linux:
     runs-on: ubuntu-latest
@@ -46,12 +63,23 @@ jobs:
           chmod +x ./docker-entrypoint.sh
           ./build.sh
 
+      - name: Compare with the official release
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libc6-i386
+          curl -fsSL "$OFFICIAL/pawnc-3.10.11-linux.tar.gz" | tar -xz
+          python3 -W ignore .github/scripts/compare.py pawnc-3.10.11-linux/bin/pawncc docker/build/pawncc
+
+      - name: Pack
+        run: |
+          mkdir -p "$PACKAGE-linux/bin" "$PACKAGE-linux/lib"
+          cp docker/build/pawncc docker/build/pawndisasm "$PACKAGE-linux/bin"
+          cp docker/build/libpawnc.so "$PACKAGE-linux/lib"
+          cp license.txt readme.md readme.pt-BR.md "$PACKAGE-linux"
+          tar -czf "$PACKAGE-linux.tar.gz" "$PACKAGE-linux"
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: omp-pawn-compiler-linux
-          path: |
-            docker/build/libpawnc.so
-            docker/build/pawncc
-            docker/build/pawndisasm
-            docker/build/pawnruns
+          path: ${{ env.PACKAGE }}-linux.tar.gz
