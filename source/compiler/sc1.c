@@ -3609,23 +3609,31 @@ static char *tag2str(char *dest,int tag)
 {
   tag &= TAGMASK;
   assert(tag>=0);
-  sprintf(dest,"0%x",tag);
+  dest[0]='0';
+  strcpy(&dest[1],itoh((ucell)tag));
   return isdigit(dest[1]) ? &dest[1] : dest;
 }
 
 SC_FUNC char *operator_symname(char *symname,char *opername,int tag1,int tag2,int numtags,int resulttag)
 {
-  char tagstr1[10], tagstr2[10];
+  char tagstr1[10]="", tagstr2[10];
+  char *left=tagstr1, *right;
   int opertok;
 
   assert(numtags>=1 && numtags<=2);
   opertok= (opername[1]=='\0') ? opername[0] : 0;
-  if (opertok=='=')
-    sprintf(symname,"%s%s%s",tag2str(tagstr1,resulttag),opername,tag2str(tagstr2,tag1));
-  else if (numtags==1 || opertok=='~')
-    sprintf(symname,"%s%s",opername,tag2str(tagstr1,tag1));
-  else
-    sprintf(symname,"%s%s%s",tag2str(tagstr1,tag1),opername,tag2str(tagstr2,tag2));
+  if (opertok=='=') {
+    left=tag2str(tagstr1,resulttag);
+    right=tag2str(tagstr2,tag1);
+  } else if (numtags==1 || opertok=='~') {
+    right=tag2str(tagstr2,tag1);
+  } else {
+    left=tag2str(tagstr1,tag1);
+    right=tag2str(tagstr2,tag2);
+  } /* if */
+  strcpy(symname,left);
+  strcat(symname,opername);
+  strcat(symname,right);
   return symname;
 }
 

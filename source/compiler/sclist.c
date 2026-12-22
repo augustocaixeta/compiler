@@ -627,7 +627,10 @@ SC_FUNC stringlist *insert_dbgline(int linenr)
     char string[40];
     if (linenr>0)
       linenr--;         /* line numbers are zero-based in the debug information */
-    sprintf(string,"L:%" PRIxC " %x",code_idx,linenr);
+    strcpy(string,"L:");
+    strcat(string,itoh((ucell)code_idx));
+    strcat(string," ");
+    strcat(string,itoh((ucell)linenr));
     return insert_string(&dbgstrings,string);
   } /* if */
   return NULL;
