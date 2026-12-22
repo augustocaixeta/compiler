@@ -104,16 +104,17 @@ static void (*op1[17])(void) = {
  */
 static int nextop(int *opidx,int *list)
 {
-  *opidx=0;
-  while (*list){
-    if (matchtoken(*list)){
+  cell val;
+  char *str;
+  int tok=lex(&val,&str);
+
+  for (*opidx=0; list[*opidx]!=0; *opidx+=1) {
+    if (list[*opidx]==tok) {
       sc_allowproccall=FALSE;
       return TRUE;      /* found! */
-    } else {
-      list+=1;
-      *opidx+=1;
     } /* if */
-  } /* while */
+  } /* for */
+  lexpush();
   return FALSE;         /* entire list scanned, nothing found */
 }
 
