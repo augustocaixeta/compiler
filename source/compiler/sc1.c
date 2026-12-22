@@ -845,6 +845,7 @@ cleanup:
                                            * done (i.e. on a fatal error) */
   delete_symbols(&glbtab,0,TRUE,TRUE);
   clear_sorted_symbols();
+  clear_fileconsts();
   line_sym=NULL;
   free(pc_deprecate);
   pc_deprecate=NULL;
@@ -5717,14 +5718,19 @@ SC_FUNC symbol *add_builtin_string_constant(char *name,const char *val,
   sym=findglb(name,sSTATEVAR);
   if (sym==NULL)
     sym=findloc(name);
-  if (sym!=NULL) {
-    if (sym->ident!=iARRAY) {
-      error(21,name);           /* symbol already defined */
-      return NULL;
-    } /* if */
-  } else {
-    sym=addsym(name,0,iARRAY,vclass,0,uDEFINE | uSTOCK);
+  if (sym!=NULL && sym->ident!=iARRAY) {
+    error(21,name);             /* symbol already defined */
+    return NULL;
   } /* if */
+  return set_builtin_string_constant(sym,name,val,vclass);
+}
+
+/* adds the constant if "sym" is NULL */
+SC_FUNC symbol *set_builtin_string_constant(symbol *sym,char *name,
+                                            const char *val,int vclass)
+{
+  if (sym==NULL)
+    sym=addsym(name,0,iARRAY,vclass,0,uDEFINE | uSTOCK);
   sym->addr=(litidx+glb_declared)*sizeof(cell);
   /* Store this constant only if it's used somewhere. This can be detected
    * in the second stage. */
