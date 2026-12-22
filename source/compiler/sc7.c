@@ -1347,7 +1347,7 @@ static int rebuffer(char *str)
     if (pipeidx>=2 && stgpipe[pipeidx-1]=='\0' && stgpipe[pipeidx-2]!='\n')
       pipeidx-=1;                           /* overwrite last '\0' */
     CHECK_STGPIPE(pipeidx+st_len+1);
-    memcpy(stgpipe+pipeidx,str,st_len+1);   /* copy to staging buffer */
+    strcpy(stgpipe+pipeidx,str);            /* copy to staging buffer */
     pipeidx+=st_len+1;
   } /* if */
   return TRUE;
@@ -1388,13 +1388,13 @@ SC_FUNC void stgwrite(const char *str)
     if (stgidx>=2 && stgbuf[stgidx-1]=='\0' && stgbuf[stgidx-2]!='\n')
       stgidx-=1;                        /* overwrite last '\0' */
     CHECK_STGBUFFER(stgidx+st_len+1);
-    memcpy(stgbuf+stgidx,str,st_len+1); /* copy to staging buffer */
+    strcpy(stgbuf+stgidx,str);          /* copy to staging buffer */
     stgidx+=st_len+1;
     stglen+=st_len;
   } else {
     len=(stgbuf!=NULL) ? stglen : 0;
     CHECK_STGBUFFER(len+st_len+1);
-    memcpy(stgbuf+len,str,st_len+1);
+    strcpy(stgbuf+len,str);
     len=len+st_len;
     stglen=len;
     if (len>0 && stgbuf[len-1]=='\n') {
@@ -1617,7 +1617,7 @@ static int matchsequence(char *start,char *end,char *pattern,
     case '%':   /* new "symbol" */
       pattern++;
       assert(isdigit(*pattern));
-      var=atoi(pattern) - 1;
+      var=*pattern - '1';
       assert(var>=0 && var<MAX_OPT_VARS);
       assert(*start=='-' || alphanum(*start));
       for (i=0; start<end && (*start=='-' || *start=='+' || alphanum(*start)); i++,start++) {
@@ -1636,7 +1636,7 @@ static int matchsequence(char *start,char *end,char *pattern,
       value=-strtol(pattern+1,&pattern,16);
       ptr=itoh((ucell)value);
       while (*ptr!='\0') {
-        if (tolower(*start) != tolower(*ptr))
+        if (*start!=*ptr && tolower(*start)!=tolower(*ptr))
           return FALSE;
         start++;
         ptr++;
@@ -1664,7 +1664,7 @@ static int matchsequence(char *start,char *end,char *pattern,
           start++;              /* skip leading white space of next instruction */
       break;
     default:
-      if (tolower(*start) != tolower(*pattern))
+      if (*start!=*pattern && tolower(*start)!=tolower(*pattern))
         return FALSE;
       start++;
     } /* switch */
@@ -1694,7 +1694,7 @@ static char *replacesequence(char *pattern,char symbols[MAX_OPT_VARS][MAX_ALIAS+
     case '%':
       lptr++;           /* skip '%' */
       assert(isdigit(*lptr));
-      var=atoi(lptr) - 1;
+      var=*lptr - '1';
       assert(var>=0 && var<MAX_OPT_VARS);
       assert(symbols[var][0]!='\0');    /* variable should be defined */
       *repl_length+=strlen(symbols[var]);
@@ -1722,7 +1722,7 @@ static char *replacesequence(char *pattern,char symbols[MAX_OPT_VARS][MAX_ALIAS+
       /* write out the symbol */
       pattern++;
       assert(isdigit(*pattern));
-      var=atoi(pattern) - 1;
+      var=*pattern - '1';
       assert(var>=0 && var<MAX_OPT_VARS);
       assert(symbols[var][0]!='\0');    /* variable should be defined */
       strcpy(lptr,symbols[var]);
@@ -1774,7 +1774,8 @@ static int seq_word(char *line,int add)
   hash%=OPT_HASHSIZE;
 
   for (index=wordhash[hash]; index!=0; index=words[index].nextword)
-    if (words[index].length==length && strnicmp(words[index].name,line,length)==0)
+    if (words[index].length==length && (memcmp(words[index].name,line,length)==0
+                                        || strnicmp(words[index].name,line,length)==0))
       return index;
   if (!add)
     return 0;
